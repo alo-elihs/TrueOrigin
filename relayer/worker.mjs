@@ -10,6 +10,12 @@
 //   key. Generate one with `node relayer/backup.mjs keygen`.
 //   Without it the KV store is written as plaintext, which is
 //   local testing only. Never put it in code either.
+// - COMPANIES_HOUSE_KEY, v0.8-verify: the free UK Companies
+//   House REST API key. Server side only, never in the browser
+//   or in GitHub. Without it the UK registry check is manual.
+// - RELAYER_OPERATOR_KEY, v0.8-verify: any strong random string
+//   the operator invents. It guards the review queue and the lab
+//   registry, and is sent in the JSON body as operatorKey.
 // Vars, in wrangler.toml:
 // - AMOY_RPC_URL, CONTRACT_ADDRESS, RELAYER_APPROVED_DOMAINS,
 //   RELAYER_ALLOWED_ORIGINS, RELAYER_DAILY_SPEND_CAP_POL.
@@ -133,6 +139,10 @@ export default {
         approvedDomains,
         allowedOrigins,
         dailySpendCapPol: env.RELAYER_DAILY_SPEND_CAP_POL || undefined,
+        // v0.8-verify: server side secrets only, see the header
+        // comment above. Never in the browser or in GitHub.
+        companiesHouseKey: env.COMPANIES_HOUSE_KEY || undefined,
+        operatorKey: env.RELAYER_OPERATOR_KEY || undefined,
       });
       const url = new URL(request.url);
       result = await relayer.handle(request.method, url.pathname, body, ip, origin);
