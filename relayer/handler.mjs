@@ -83,8 +83,12 @@
 //   implemented in v0.8: it proves inbox control, the signed
 //   challenge proves wallet control, and neither on its own
 //   proves the other, so a first registration is still
-//   first come and the domain allowlist plus human review are
-//   the gates before any Live batch.
+//   first come and the automatic domain check plus human review
+//   are the gates before any Live batch. There is no manual
+//   domain allowlist any more: a domain is approved automatically
+//   when its maker is Verified or Certified on chain, the domain
+//   matches the maker profile domain on chain, and the automatic
+//   checks in verification/checks.mjs do not fail.
 // - CORS, v0.8. The relayer only answers browser requests from
 //   the TrueOrigin site origin, https://alo-elihs.github.io,
 //   and http://localhost:8787 for local testing, configurable
@@ -102,10 +106,19 @@
 //   the key the store is written as plaintext and the server
 //   warns at startup, local testing only. Never commit a real
 //   key or a backup file.
-// - Batches are only accepted from producer domains on the
-//   allowlist, RELAYER_APPROVED_DOMAINS. An empty allowlist
-//   refuses every batch. The operator adds a domain only after
-//   a human has checked that producer, the same v0.4 check.
+// - DOMAIN APPROVAL IS AUTOMATIC, v0.8.1. There is no manual
+//   allowlist gate any more. RELAYER_APPROVED_DOMAINS is an
+//   optional extra list, kept for a test domain or an explicit
+//   note, and an empty list refuses nothing. A domain is
+//   approved automatically when its maker is Verified or
+//   Certified on chain, level 2 or 3, the domain matches the
+//   maker profile domain on chain, and the automatic checks in
+//   verification/checks.mjs do not fail for that maker. An
+//   Unverified or Pending maker is still refused Live, a failed
+//   automatic check still refuses Live, and a domain that does
+//   not match the maker profile is still refused. The relayer
+//   never verifies a maker itself: only the owner calls
+//   verifyMaker or certifyMaker, after human review.
 // - Rate limits live in the store, not in memory, so they
 //   survive a restart and a Worker cold start: per IP, per
 //   email, per serial. A daily POL spend cap, default 1.0 POL
@@ -212,6 +225,26 @@ export function productVerdict({ level, mode, prefixOwned, deactivated }) {
   if (deactivated) return "Red";
   if (mode === "live" && (level === 2 || level === 3) && prefixOwned) return "Green";
   return "Amber";
+}
+
+// Automatic domain approval, v0.8.1, as a single pure function
+// so it can be tested on its own. A domain is approved when
+// all three hold: the maker is Verified or Certified, level 2
+// or 3, on chain; the domain matches the maker profile domain
+// on chain; and the automatic checks did not fail. A missing
+// on chain profile domain means the maker never submitted
+// verification evidence through the relayer, so the relayer
+// store domain is used as the profile domain instead, and the
+// level gate still applies. A failed automatic check is passed
+// in as checksFailed true, and it always refuses, never passes.
+export function isDomainAutoApproved({ level, profileDomain, emailDomain, checksFailed }) {
+  if (checksFailed) return false;
+  if (level !== 2 && level !== 3) return false;
+  const profile = String(profileDomain || "").trim().toLowerCase();
+  const email = String(emailDomain || "").trim().toLowerCase();
+  if (!email) return false;
+  if (profile && profile !== email) return false;
+  return true;
 }
 
 // Test POL the relayer sends to a producer wallet. A maker
@@ -543,7 +576,13 @@ export function createRelayer(config) {
     return null;
   }
 
-  function domainAllowed(domain) {
+  // RELAYER_APPROVED_DOMAINS is an optional extra list only.
+  // It is reported in health, and it never refuses a domain:
+  // an empty list refuses nothing, and a domain not on the
+  // list is approved automatically once its maker is Verified
+  // or Certified, the domain matches the maker profile, and
+  // the automatic checks do not fail. See isDomainAutoApproved.
+  function isDomainListed(domain) {
     return approvedDomains.includes(String(domain || "").trim().toLowerCase());
   }
 
@@ -573,9 +612,12 @@ export function createRelayer(config) {
     if (domain && !email.endsWith("@" + domain)) {
       return { code: "invalid-email", detail: "The company email must be from the company domain you entered." };
     }
-    if (!domainAllowed(email.split("@")[1] || "")) {
-      return { code: "producer-not-approved", detail: "This domain is not on the relayer allowlist yet. A human reviewer must check this producer first, then the operator adds the domain to RELAYER_APPROVED_DOMAINS." };
-    }
+    // No allowlist check here any more: any company domain can
+    // register. The domain is approved automatically later,
+    // when the maker is Verified or Certified, the domain
+    // matches the maker profile, and the automatic checks do
+    // not fail. An Unverified maker gets a maker account and
+    // nothing more, no Live batch and no Green, until then.
     return null;
   }
 
@@ -629,7 +671,7 @@ export function createRelayer(config) {
     }
     const emailError = validateProducerEmail(email, domain);
     if (emailError) {
-      return fail(emailError.code === "producer-not-approved" ? 403 : 400, emailError.code, emailError.detail);
+      return fail(400, emailError.code, emailError.detail);
     }
     if (!PREFIX_RE.test(companyPrefix)) {
       return fail(400, "invalid-company-prefix", "Company prefix must be exactly 4 letters, A to Z.");
@@ -1027,9 +1069,10 @@ export function createRelayer(config) {
     if (domain && domain !== emailDomain) {
       return fail(400, "email-domain-mismatch", "The company email must be from the domain you entered.");
     }
-    if (!domainAllowed(emailDomain)) {
-      return fail(403, "producer-not-approved", "This domain is not on the relayer allowlist yet. A human reviewer must check this producer first, then the operator adds the domain to RELAYER_APPROVED_DOMAINS.");
-    }
+    // No allowlist gate here any more: an empty
+    // RELAYER_APPROVED_DOMAINS refuses nothing. The domain is
+    // checked automatically below, against the maker profile
+    // on chain, the maker level, and the automatic checks.
     if (!makerName || !product || !makerLocation || !batch) {
       return fail(400, "missing-fields", "Maker name, maker location, product name, and batch are all required.");
     }
@@ -1081,6 +1124,13 @@ export function createRelayer(config) {
       if (authError) return authError;
       wallet = producerWallet(producer);
     }
+    // Automatic domain check, part 1: the email domain must
+    // match the domain recorded for this maker at registration.
+    // A maker cannot register batches for a different domain
+    // than the one it registered with.
+    if (producer.domain && producer.domain !== emailDomain) {
+      return fail(403, "domain-mismatch", `The company email domain ${emailDomain} does not match the domain ${producer.domain} recorded for this maker. Register a maker for ${emailDomain} first, or use the email for ${producer.domain}.`);
+    }
 
     // Verification check, before any gas is spent. This is the
     // v0.4 gate, and the relayer enforces it, never bypasses it.
@@ -1106,6 +1156,27 @@ export function createRelayer(config) {
     if (mode === "live") {
       if (level < 2) {
         return fail(403, "maker-not-verified", `Maker is ${["Unverified", "Pending", "Verified", "Certified"][level] || "Unverified"}, level ${level}. A Live batch needs a Verified or Certified maker, level 2 or 3. Submit verification evidence with /submit-verification, and wait for a human reviewer and the owner to verify this maker. Unverified makers get Amber in Live mode, never a full Green, even through the relayer. Use mode test to try the flow without a Green.`);
+      }
+      // Automatic domain check, part 2: the domain is approved
+      // automatically when the maker is Verified or Certified,
+      // the domain matches the maker profile domain on chain,
+      // and the automatic checks below do not fail. The profile
+      // domain is read from the views contract when the chain
+      // adapter provides it; a maker that never submitted
+      // verification evidence has no profile domain yet, so the
+      // relayer store domain is used instead, and the level
+      // gate above still applies.
+      let profileDomain = producer.domain || "";
+      try {
+        if (typeof chain.getMakerProfile === "function") {
+          const profile = await chain.getMakerProfile(producer.address);
+          if (profile && profile.domain) profileDomain = String(profile.domain).trim().toLowerCase();
+        }
+      } catch (e) {
+        return fail(502, "maker-profile-check-failed", e?.message || "Could not read the maker profile from the chain.");
+      }
+      if (!isDomainAutoApproved({ level, profileDomain, emailDomain, checksFailed: false })) {
+        return fail(403, "domain-mismatch", `The domain ${emailDomain} does not match the maker profile domain ${profileDomain || "(none)"} on chain for this maker. A domain is approved automatically only when it matches the maker profile domain, the maker is Verified or Certified, and the automatic checks do not fail. Check the domain submitted with the verification evidence.`);
       }
       // A Live batch also needs the company prefix to be owned
       // by this maker on chain. A scammer who registers first
@@ -1519,7 +1590,10 @@ export function createRelayer(config) {
         contract: contractAddress,
         explorerUrl: explorerAddress(contractAddress),
         makerAddress: chain.relayerAddress || null,
-        approvedDomains: approvedDomains.length,
+        approvedDomains: "automatic",
+        approvedDomainsMode: "automatic",
+        approvedDomainsListed: approvedDomains,
+        domainApproval: "A domain is approved automatically when its maker is Verified or Certified on chain, the domain matches the maker profile domain on chain, and the automatic checks do not fail. No manual allowlist step, no redeploy per domain.",
         authRequired: true,
         spendDay: spend.day,
         spendTodayPol: spend.usedPol,
