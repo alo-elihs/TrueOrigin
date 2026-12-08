@@ -128,24 +128,24 @@ test("scan verdict table by verification level", () => {
   assert.equal(red(3).title, "Deactivated");
 });
 
-test("v0.3 open maker is not a maker on the v0.4 contract, deployer is Verified", async () => {
+test("v0.3 open maker is not a maker on the v0.8 contract, deployer is Verified", async () => {
   const provider = await connect();
   if (!provider) {
     console.log("chain-verify: no Amoy RPC answered, skipping live maker check");
     return;
   }
-  const contract = new ethers.Contract(deployment.contract, V04_ABI, provider);
+  const contract = new ethers.Contract(deployment.viewsContract, V04_ABI, provider);
   const info = await contract.makerInfo(liveTest.maker);
-  assert.equal(info[0], false, "v0.3 live maker is not approved on v0.4");
+  assert.equal(info[0], false, "v0.3 live maker is not approved on v0.8");
   const level = Verify.levelFromMakerInfo(info[0], info[1], info[2]);
   assert.equal(level, 0, "unapproved maker maps to level 0 Unverified");
   const deployerLevel = Number(await contract.makerVerificationLevel(deployment.deployer));
-  assert.equal(deployerLevel, 2, "deployer is Verified via addMaker on v0.4");
+  assert.equal(deployerLevel, 2, "deployer is Verified via addMaker on v0.8");
 });
 
-test("v0.4 live prefix and level checks, skipped until v0.4 deploys", async () => {
-  if (deployment.version !== "0.4.0") {
-    console.log("chain-verify: deployed contract is v" + deployment.version + ", not v0.4.0, skipping live prefix and level checks. Deploy v0.4 first, then rerun.");
+test("v0.8 live prefix and level checks, skipped until v0.8 deploys", async () => {
+  if (deployment.version !== "0.8.0") {
+    console.log("chain-verify: deployed contract is v" + deployment.version + ", not v0.8.0, skipping live prefix and level checks. Deploy v0.8 first, then rerun.");
     return;
   }
   const provider = await connect();
@@ -153,7 +153,7 @@ test("v0.4 live prefix and level checks, skipped until v0.4 deploys", async () =
     console.log("chain-verify: no Amoy RPC answered, skipping v0.4 live checks");
     return;
   }
-  const contract = new ethers.Contract(deployment.contract, V04_ABI, provider);
+  const contract = new ethers.Contract(deployment.viewsContract, V04_ABI, provider);
   const owner = await contract.getPrefixOwner("TEST");
   assert.ok(owner === ethers.ZeroAddress || ethers.isAddress(owner), "getPrefixOwner returns an address");
   const level = await contract.makerVerificationLevel(deployment.deployer);
