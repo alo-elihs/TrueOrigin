@@ -36,6 +36,18 @@ too expensive. The future path is a merkle root batch:
    Scan counts move to events or to the relayer, because there is
    no per unit storage slot to count in anymore.
 
+## Worldwide scope
+
+TrueOrigin is for the whole world, every country, not only
+Nigeria and the UK. Batch registration, validation, and merkle
+proofs work the same for a maker in any country. Nigeria CAC and
+UK Companies House are examples of country registries, not a
+limit. Where a country has no free registry API, the check falls
+back to manual human review, never to a pass, and never to a
+rejection just because of the country. The same applies to GS1,
+domain, trademark, and lab checks, and to language, currency,
+and timezone in the scan result.
+
 ## Why it is not implemented here
 
 A merkle root batch needs a contract change: a new function to
