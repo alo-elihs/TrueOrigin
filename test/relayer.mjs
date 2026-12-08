@@ -256,7 +256,7 @@ test("health endpoint returns the relayer identity, contract, and spend cap", as
   assert.equal(res.status, 200);
   assert.equal(res.json.ok, true);
   assert.equal(res.json.service, "trueorigin-relayer");
-  assert.equal(res.json.version, "0.9.0");
+  assert.equal(res.json.version, "0.9.1");
   assert.equal(res.json.chainId, 80002);
   assert.equal(res.json.contract, CONTRACT_ADDRESS_DEFAULT);
   assert.equal(res.json.authRequired, true);
@@ -431,6 +431,38 @@ test("a Live batch succeeds only after verification and a prefix claim by that m
   assert.equal(live.json.makerLevel, 2);
   assert.match(live.json.note, /Verified/);
   assert.equal(chain.state.batchCalls.length, 1);
+});
+
+test("a Live batch with VAT, US state, and ticker supplied runs the new registry fields through the gate", async () => {
+  const { relayer, chain } = makeRelayer();
+  const { wallet, makerAddress } = await registerBoundMaker(relayer, {
+    name: "Sunrise Bee Farm", email: "fields@sunrisebee.example", domain: "sunrisebee.example", companyPrefix: "SUNR",
+  });
+  chain.setLevel(makerAddress, 2);
+  const claimed = await authed(relayer, "/claim-prefix", {
+    email: "fields@sunrisebee.example", companyPrefix: "SUNR", gs1Prefix: "9506000",
+  }, wallet, "fields@sunrisebee.example");
+  assert.equal(claimed.status, 200);
+  // No LEI is supplied here, so no network call is made: the
+  // maker has no country set, so the registry check is manual,
+  // which does not block a maker a human already verified.
+  // The fields must be accepted and the verification block
+  // returned, with the registry check listed as manual.
+  const live = await authed(relayer, "/register-batch", batchBody("fields@sunrisebee.example", {
+    vatNumber: "DE136743193", usState: "CA", ticker: "AAPL",
+  }), wallet, "fields@sunrisebee.example");
+  assert.equal(live.status, 200);
+  assert.equal(live.json.mode, "live");
+  assert.equal(live.json.verdict, "Green");
+  assert.ok(Array.isArray(live.json.verification.checks));
+  // The supplied fields are echoed back by the verification
+  // result, which proves they reached runAllChecks.
+  assert.equal(live.json.verification.vatNumber, "DE136743193");
+  assert.equal(live.json.verification.usState, "CA");
+  const registry = live.json.verification.checks.find((c) => c.check === "registry");
+  assert.ok(registry, "registry check is listed");
+  assert.equal(registry.result, "manual");
+  assert.equal(live.json.verification.humanReviewRequired, true);
 });
 
 test("a duplicate prefix claim is rejected, and a Live batch with another maker prefix is rejected", async () => {
