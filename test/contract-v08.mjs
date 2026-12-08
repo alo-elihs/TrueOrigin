@@ -419,6 +419,35 @@ test("fix 6: deactivating a maker with many products is one flag, and scans show
   );
 });
 
+test("v0.8-verify: a deactivated maker can be reinstated to Pending, then verified again", async () => {
+  const { registry, views, owner, makerA, addr } = await setup();
+  await registerMaker(registry, makerA, "Sunrise Bee Farm");
+  const evidence = ethers.keccak256(ethers.toUtf8Bytes("evidence pack"));
+  const req = await registry
+    .connect(makerA)
+    .requestVerification(evidence, "Sunrise Bee Farm Ltd", "RC123456", "9506000", "sunrisebee.example", "hello@sunrisebee.example");
+  await req.wait();
+  const verified = await registry.connect(owner).verifyMaker(addr.makerA);
+  await verified.wait();
+  assert.equal(Number(await views.makerVerificationLevel(addr.makerA)), 2);
+  // Deactivate for a fraud finding, then reinstate after an appeal.
+  const deactivated = await registry.connect(owner).deactivateMaker(addr.makerA, "Fraud finding");
+  await deactivated.wait();
+  assert.equal(Number(await views.makerVerificationLevel(addr.makerA)), 0);
+  // verifyMaker must refuse while deactivated, even with evidence on file.
+  await expectRevert(registry.connect(owner).verifyMaker.staticCall(addr.makerA), "MakerIsDeactivated");
+  // A maker that was never deactivated cannot be reinstated.
+  const stranger = ethers.Wallet.createRandom().address;
+  await expectRevert(registry.connect(owner).reactivateMaker.staticCall(stranger, "Appeal"), "InvalidState");
+  const reactivated = await registry.connect(owner).reactivateMaker(addr.makerA, "Appeal upheld, evidence rechecked");
+  await reactivated.wait();
+  // Back to Pending, level 1, evidence hash kept, so verifyMaker works again.
+  assert.equal(Number(await views.makerVerificationLevel(addr.makerA)), 1);
+  const verifiedAgain = await registry.connect(owner).verifyMaker(addr.makerA);
+  await verifiedAgain.wait();
+  assert.equal(Number(await views.makerVerificationLevel(addr.makerA)), 2);
+});
+
 test("fix 9: pause blocks registrations, owner transfer is two step", async () => {
   const { registry, views, owner, makerA, stranger, addr } = await setup();
   await registerMaker(registry, makerA, "Sunrise Bee Farm");
