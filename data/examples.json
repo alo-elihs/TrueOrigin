@@ -1,0 +1,167 @@
+{
+  "note": "Demo data only. Two sample products with full birth records, journey events, and sample serials that work in the demo.",
+  "products": [
+    {
+      "batch": "HON2026A",
+      "certificates": [
+        "Organic certificate ORG 4412, signed by GreenCert Labs",
+        "Food safety certificate FS 8810, signed by State Food Lab"
+      ],
+      "events": [
+        {
+          "how": "Beekeeper record, signed",
+          "type": "ObjectEvent",
+          "what": "Harvest",
+          "when": "18 Nov 2026",
+          "where": "Sunrise Bee Farm, Ilorin",
+          "why": "Harvest"
+        },
+        {
+          "how": "Batch HON2026A, 500g jars",
+          "type": "ObjectEvent",
+          "what": "Packing",
+          "when": "20 Nov 2026",
+          "where": "Sunrise Bee Farm, Ilorin",
+          "why": "Packing"
+        },
+        {
+          "how": "Carrier scan, signed",
+          "type": "TransactionEvent",
+          "what": "Shipment",
+          "when": "25 Nov 2026",
+          "where": "Ilorin to Lagos port",
+          "why": "Shipping"
+        },
+        {
+          "how": "Export scan, signed",
+          "type": "TransactionEvent",
+          "what": "Export",
+          "when": "28 Nov 2026",
+          "where": "Lagos port to London",
+          "why": "Shipping"
+        },
+        {
+          "how": "Shop scan, signed",
+          "type": "ObjectEvent",
+          "what": "Retail",
+          "when": "1 Dec 2026",
+          "where": "London Market Store",
+          "why": "Stocking"
+        }
+      ],
+      "expiry": "20 Nov 2028",
+      "gtin": "09506000134352",
+      "labResult": "Passed. Moisture 17.2 percent. No added sugar found.",
+      "maker": "Sunrise Bee Farm",
+      "makerLocation": "Ilorin, Nigeria",
+      "name": "Wildflower Honey 500g",
+      "produced": "20 Nov 2026",
+      "serials": [
+        {
+          "concealedUsed": false,
+          "deactivated": false,
+          "scans": [],
+          "serial": "HON2026A001",
+          "status": "unused"
+        },
+        {
+          "concealedUsed": false,
+          "deactivated": false,
+          "scans": [
+            {
+              "at": "2 Dec 2026, 09:14 UTC",
+              "kind": "scan",
+              "place": "Paris, France"
+            },
+            {
+              "at": "5 Dec 2026, 16:40 UTC",
+              "kind": "scan",
+              "place": "London, United Kingdom"
+            }
+          ],
+          "serial": "HON2026A002",
+          "status": "scannedBefore"
+        },
+        {
+          "concealedUsed": true,
+          "deactivated": false,
+          "scans": [
+            {
+              "at": "1 Dec 2026T11:02:00Z",
+              "kind": "concealed check",
+              "place": "New York, United States"
+            }
+          ],
+          "serial": "HON2026A003",
+          "status": "concealedUsed"
+        }
+      ],
+      "signatureOk": true
+    },
+    {
+      "batch": "OLV2026B",
+      "certificates": [
+        "Extra virgin certificate EV 2290, signed by Atlas Lab",
+        "Origin certificate OR 7715, signed by Regional Growers Council"
+      ],
+      "events": [
+        {
+          "how": "Cold press, batch OLV2026B",
+          "type": "ObjectEvent",
+          "what": "Pressing",
+          "when": "15 Oct 2026",
+          "where": "Atlas Grove Press, Meknes",
+          "why": "Pressing"
+        },
+        {
+          "how": "750ml bottles, serial labels printed",
+          "type": "ObjectEvent",
+          "what": "Bottling",
+          "when": "18 Oct 2026",
+          "where": "Atlas Grove Press, Meknes",
+          "why": "Bottling"
+        },
+        {
+          "how": "Export scan, signed",
+          "type": "TransactionEvent",
+          "what": "Export",
+          "when": "2 Nov 2026",
+          "where": "Meknes to Casablanca port",
+          "why": "Shipping"
+        }
+      ],
+      "expiry": "15 Oct 2027",
+      "gtin": "09506000134369",
+      "labResult": "Passed. Acidity 0.4 percent. Extra virgin grade confirmed.",
+      "maker": "Atlas Grove Press",
+      "makerLocation": "Meknes, Morocco",
+      "name": "Cold Pressed Olive Oil 750ml",
+      "produced": "15 Oct 2026",
+      "serials": [
+        {
+          "concealedUsed": false,
+          "deactivated": false,
+          "scans": [],
+          "serial": "OLV2026B001",
+          "status": "unused"
+        },
+        {
+          "concealedUsed": false,
+          "deactivated": true,
+          "deactivatedReason": "Recall. Batch OLV2026B002 flagged after a label fault. Do not sell.",
+          "scans": [
+            {
+              "at": "28 Nov 2026, 08:30 UTC",
+              "kind": "scan",
+              "place": "Casablanca, Morocco"
+            }
+          ],
+          "serial": "OLV2026B002",
+          "status": "deactivated"
+        }
+      ],
+      "signatureOk": true
+    }
+  ],
+  "version": "0.1"
+}
