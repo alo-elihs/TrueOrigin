@@ -103,14 +103,31 @@ Nigeria or the UK.
   Automatic now: the GTIN check digit, and whether the supplied GS1
   company prefix is the start of the GTIN. The licence lookup stays
   manual, run in the free web search.
-- Business registry: UK Companies House has a free API, but it
-  needs a free REST API key, no card, 600 requests per 5 minutes.
-  The key lives in the relayer server side secret store only, never
-  in the browser or in GitHub. Nigeria CAC public search is free
-  with no account, but it is a web form with a CAPTCHA and no public
-  API, so a human runs it. The United States has no single API, each
-  state keeps its own register, so a human checks the state site.
-  Every other country is manual for now.
+- Business registry: automatic now for more than the UK, v0.9.1.
+  UK Companies House has a free API, but it needs a free REST API
+  key, no card, 600 requests per 5 minutes. The key lives in the
+  relayer server side secret store only, never in the browser or in
+  GitHub. Brazil is automatic through BrasilAPI by CNPJ, free, no
+  key, monthly data. US public companies are automatic through SEC
+  EDGAR by CIK or stock ticker, free, no key. EU makers are
+  automatic through VIES when a VAT number is supplied, free, no
+  key, and it proves VAT registration, not incorporation. Any
+  company with an LEI is automatic through GLEIF, free, no key,
+  worldwide. Nigeria CAC has no public API, a web form with a
+  CAPTCHA, so a human runs the CAC public search as the final
+  check, with a partial automatic check through OpenCorporates
+  when a free token is set, 200 requests a month, server side
+  secret only, never in the browser or in GitHub. US private
+  companies are automatic through OpenCorporates when the token
+  is set, otherwise a human checks the state register. Every
+  other country without a token or an LEI is manual, with the
+  same rule, never a pass and never a rejection just for the
+  country. `registryCheckForCountry` in `verification/checks.mjs`
+  returns the automatic or manual status, the source, and the
+  limit for each country, so the site tells the truth about each
+  one. The producer page has optional VAT number, LEI, US state,
+  and stock ticker fields, and the relayer passes them into the
+  Live batch gate.
 - Domain control: a DNS TXT record, `trueorigin-verify=<token>` at
   `_trueorigin-verify.<domain>`, read back from public DNS, free
   with no key. The email must come from the claimed domain, and a
