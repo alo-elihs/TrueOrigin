@@ -58,6 +58,30 @@ main{max-width:100%;padding:0}
 </div>
 
 <div class="card noPrint">
+<h2 style="margin-top:0">3. Verify my company, optional but needed for a Green scan</h2>
+<p class="small">Open makers can register products, but shoppers only get a full Green from a Verified or Certified maker. An Unverified maker gets Amber, never Green. Verification is human at first: a reviewer checks your evidence, then the owner marks you Verified on chain. A lab attestation can then make you Certified.</p>
+<p class="small"><strong>Levels:</strong> 0 Unverified, test only, Amber in Live mode. 1 Pending, evidence submitted, waiting for review, Amber. 2 Verified, business plus GS1 plus domain checked, products can show Green. 3 Certified, Verified plus a lab attestation, Green with a Certified badge.</p>
+<label for="legalName">Company legal name</label>
+<input id="legalName" value="Sunrise Bee Farm Ltd">
+<label for="businessReg">Business registration number</label>
+<input id="businessReg" value="">
+<label for="gs1Prefix">GS1 company prefix</label>
+<input id="gs1Prefix" value="">
+<label for="domain">Company domain, e.g. sunrisebee.example</label>
+<input id="domain" value="">
+<label for="email">Company email from that domain</label>
+<input id="email" value="">
+<label for="businessCertFile">Business certificate file, PDF or image</label>
+<input id="businessCertFile" type="file" accept=".pdf,.png,.jpg,.jpeg">
+<label for="gs1CertFile">GS1 certificate file, PDF or image</label>
+<input id="gs1CertFile" type="file" accept=".pdf,.png,.jpg,.jpeg">
+<p class="small">Only hashes go on chain, never the files. The files are hashed in your browser, and the evidence pack JSON is built from the fields above plus the two file hashes. Keep the pack and the files, a reviewer may ask to see them.</p>
+<p><button type="button" onclick="submitVerification()">Build evidence pack and submit for verification</button> <button type="button" onclick="claimCompanyPrefix()" class="secondary">Claim my company prefix</button></p>
+<div id="verifyStatus"><p class="small">Verification level is checked after you connect.</p></div>
+<div id="evidencePack"></div>
+</div>
+
+<div class="card noPrint">
 <label for="maker">Maker name</label>
 <input id="maker" value="Sunrise Bee Farm">
 <label for="makerLocation">Maker location</label>
@@ -91,6 +115,7 @@ main{max-width:100%;padding:0}
 <h2 style="margin-top:0">How to use the labels</h2>
 <ol>
 <li>Connect your wallet and register as a maker, once.</li>
+<li>Verify your company if you want shoppers to see a full Green. Submit your evidence, claim your company prefix, and wait for a human reviewer. Unverified makers can still register, but their products show Amber, never Green.</li>
 <li>Fill in the product, generate serials, and register the batch on chain. Wait for the transaction to confirm, then the labels appear.</li>
 <li>Print this page. Cut out the labels and stick one on each unit.</li>
 <li>Scan a label with the scan page. It reads the live contract and shows Green on first use.</li>
@@ -110,7 +135,7 @@ var CHAIN = {
   name: "Polygon Amoy",
   chainId: 80002,
   chainIdHex: "0x13882",
-  address: "0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5",
+  address: "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9",
   explorer: "https://amoy.polygonscan.com",
   rpc: "https://polygon-amoy-bor-rpc.publicnode.com",
   abi: [
@@ -120,7 +145,14 @@ var CHAIN = {
     "function isVerifiedMaker(address maker) view returns (bool)",
     "function birthMessageHash(string gtin, string serial, bytes32 productHash, string batch, uint64 expiry) view returns (bytes32)",
     "function registerBatch(string[] gtins, string[] serials, bytes32[] productHashes, string[] batches, uint64[] expiries, bytes[] signatures) external returns (bytes32[])",
-    "function getProduct(string gtin, string serial) view returns (tuple(string gtin, string serial, bytes32 serialHash, bytes32 productHash, address maker, string batch, uint64 expiry, uint64 registeredAt, bool deactivated, string deactivatedReason, bool concealedUsed, uint256 scanCount, bytes signature, address signer))"
+    "function getProduct(string gtin, string serial) view returns (tuple(string gtin, string serial, bytes32 serialHash, bytes32 productHash, address maker, string batch, uint64 expiry, uint64 registeredAt, bool deactivated, string deactivatedReason, bool concealedUsed, uint256 scanCount, bytes signature, address signer))",
+    "function makerVerificationLevel(address maker) view returns (uint8)",
+    "function getMakerVerification(address maker) view returns (uint8 level, bytes32 evidenceHash, uint64 verifiedAt, bytes32 labAttestationHash, bool deactivated)",
+    "function getMakerProfile(address maker) view returns (string companyPrefix, string domain, string gs1Prefix, string businessReg)",
+    "function requestVerification(bytes32 evidenceHash, string legalName, string businessReg, string gs1Prefix, string domain, string email) external",
+    "function submitVerificationEvidence(bytes32 evidenceHash) external",
+    "function claimCompanyPrefix(string companyPrefix, string gs1Prefix, bytes32 domainProofHash, bytes32 gs1ProofHash) external",
+    "function claimPrefix(string companyPrefix, bytes32 proofHash) external"
   ]
 };
 var connectedSigner = null;
@@ -179,6 +211,7 @@ async function connectWallet() {
     var makerBox = document.getElementById("makerStatus");
     if (makerInfo[0]) {
       makerBox.innerHTML = '<p><span class="badge' + (makerInfo[1] ? '' : ' badgeOpen') + '">' + (makerInfo[1] ? 'Verified maker' : 'Open maker') + '</span> ' + escapeHtml(makerInfo[3] || "") + '<br><span class="small">Address ' + escapeHtml(connectedAddress) + ' is registered as a maker on chain.</span></p>';
+      refreshVerification();
     } else {
       makerBox.innerHTML = '<p><strong>Not registered as a maker yet.</strong> Use the Register as a maker button above, with your maker name.</p>';
     }
@@ -205,6 +238,97 @@ async function registerMaker() {
   } catch (e) {
     box.innerHTML = '<p><strong>Maker registration failed.</strong> ' + escapeHtml(e && e.message ? e.message : "Unknown error") + '</p>';
   }
+}
+var VERIFICATION_LEVELS = {
+  0: "Unverified, test only, Amber in Live mode, never a full Green.",
+  1: "Pending, evidence submitted, waiting for human review, Amber in Live mode.",
+  2: "Verified, business plus GS1 plus domain checked, products can show Green.",
+  3: "Certified, Verified plus a lab attestation, Green with a Certified badge."
+};
+async function refreshVerification() {
+  var box = document.getElementById("verifyStatus");
+  if (!connectedContract || !connectedAddress) { return; }
+  try {
+    var v = await connectedContract.getMakerVerification(connectedAddress);
+    var level = Number(v[0]);
+    var profile = await connectedContract.getMakerProfile(connectedAddress);
+    box.innerHTML = '<p><strong>Verification level ' + level + ':</strong> ' + escapeHtml(VERIFICATION_LEVELS[level] || "Unknown.") + '<br><span class="small">Company prefix: ' + escapeHtml(profile[0] || "not claimed yet") + ' | Domain: ' + escapeHtml(profile[1] || "not given") + ' | GS1 prefix: ' + escapeHtml(profile[2] || "not given") + '</span></p>';
+  } catch (e) {
+    box.innerHTML = '<p class="small">Verification level could not be read from the chain. Check your connection and try again.</p>';
+  }
+}
+async function sha256File(file) {
+  var buf = await file.arrayBuffer();
+  var hash = await crypto.subtle.digest("SHA-256", buf);
+  return Array.prototype.map.call(new Uint8Array(hash), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+}
+async function buildEvidencePack() {
+  var legalName = document.getElementById("legalName").value.trim();
+  var businessReg = document.getElementById("businessReg").value.trim();
+  var gs1Prefix = document.getElementById("gs1Prefix").value.trim();
+  var domain = document.getElementById("domain").value.trim();
+  var email = document.getElementById("email").value.trim();
+  if (!legalName || !businessReg || !gs1Prefix || !domain || !email) { throw new Error("Fill in legal name, business registration, GS1 company prefix, domain, and company email first."); }
+  if (email.indexOf("@" + domain) < 0) { throw new Error("The company email must be from the company domain you entered."); }
+  var businessFile = document.getElementById("businessCertFile").files[0];
+  var gs1File = document.getElementById("gs1CertFile").files[0];
+  if (!businessFile || !gs1File) { throw new Error("Attach both certificate files, business certificate and GS1 certificate, first."); }
+  var businessHash = await sha256File(businessFile);
+  var gs1Hash = await sha256File(gs1File);
+  var pack = { legalName: legalName, businessReg: businessReg, gs1Prefix: gs1Prefix, domain: domain, email: email, businessCertificateSha256: businessHash, gs1CertificateSha256: gs1Hash, makerAddress: connectedAddress, submittedAt: new Date().toISOString() };
+  var evidenceHash = ethers.keccak256(ethers.toUtf8Bytes(JSON.stringify(pack)));
+  return { pack: pack, evidenceHash: evidenceHash, businessHash: businessHash, gs1Hash: gs1Hash };
+}
+async function submitVerification() {
+  var box = document.getElementById("verifyStatus");
+  if (!connectedContract || !connectedAddress) { box.innerHTML = '<p><strong>Connect your wallet first.</strong></p>'; return; }
+  try {
+    box.innerHTML = '<p>Hashing your certificate files in your browser and building the evidence pack…</p>';
+    var built = await buildEvidencePack();
+    var pack = built.pack;
+    document.getElementById("evidencePack").innerHTML = '<p class="small">Evidence pack built. Evidence hash <span class="mono">' + escapeHtml(built.evidenceHash) + '</span><br>Only this hash goes on chain. <button type="button" onclick="downloadEvidencePack()">Download evidence pack as JSON</button></p>';
+    window.lastEvidencePack = pack;
+    window.lastEvidenceHash = built.evidenceHash;
+    window.lastEvidenceBusinessHash = built.businessHash;
+    window.lastEvidenceGs1Hash = built.gs1Hash;
+    box.innerHTML = '<p>Submitting for verification. Confirm in your wallet…</p>';
+    var tx = await connectedContract.requestVerification(built.evidenceHash, pack.legalName, pack.businessReg, pack.gs1Prefix, pack.domain, pack.email);
+    box.innerHTML = '<p>Transaction sent: <a class="mono" href="' + CHAIN.explorer + '/tx/' + tx.hash + '">' + escapeHtml(tx.hash) + '</a><br>Waiting for confirmation…</p>';
+    await tx.wait();
+    box.innerHTML = '<p><strong>Verification submitted. You are now Pending, level 1.</strong><br>Transaction: <a class="mono" href="' + CHAIN.explorer + '/tx/' + tx.hash + '">' + escapeHtml(tx.hash) + '</a><br><span class="small">A human reviewer will check your evidence. Until then your products show Amber, never Green.</span></p>';
+    await refreshVerification();
+  } catch (e) {
+    box.innerHTML = '<p><strong>Verification failed.</strong> ' + escapeHtml(e && e.message ? e.message : "Unknown error") + '</p>';
+  }
+}
+async function claimCompanyPrefix() {
+  var box = document.getElementById("verifyStatus");
+  if (!connectedContract || !connectedAddress) { box.innerHTML = '<p><strong>Connect your wallet first.</strong></p>'; return; }
+  try {
+    var companyPrefix = document.getElementById("companyPrefix").value.trim().toUpperCase();
+    var gs1Prefix = document.getElementById("gs1Prefix").value.trim();
+    var domain = document.getElementById("domain").value.trim();
+    var email = document.getElementById("email").value.trim();
+    if (!/^[A-Z]{4}$/.test(companyPrefix)) { box.innerHTML = '<p><strong>Company prefix must be exactly 4 letters, A to Z.</strong></p>'; return; }
+    if (!gs1Prefix || !domain || !email) { box.innerHTML = '<p><strong>Fill in GS1 company prefix, domain, and company email first.</strong></p>'; return; }
+    var domainProofHash = ethers.keccak256(ethers.toUtf8Bytes(domain + "|" + email));
+    var gs1ProofHash = ethers.keccak256(ethers.toUtf8Bytes(gs1Prefix + "|" + (window.lastEvidenceGs1Hash || "")));
+    box.innerHTML = '<p>Claiming company prefix ' + escapeHtml(companyPrefix) + '. Confirm in your wallet…</p>';
+    var tx = await connectedContract.claimCompanyPrefix(companyPrefix, gs1Prefix, domainProofHash, gs1ProofHash);
+    await tx.wait();
+    box.innerHTML = '<p><strong>Company prefix ' + escapeHtml(companyPrefix) + ' claimed.</strong><br>Transaction: <a class="mono" href="' + CHAIN.explorer + '/tx/' + tx.hash + '">' + escapeHtml(tx.hash) + '</a><br><span class="small">If another maker already owns this prefix, this transaction fails and you must file a dispute with claimPrefix instead.</span></p>';
+    await refreshVerification();
+  } catch (e) {
+    box.innerHTML = '<p><strong>Prefix claim failed.</strong> ' + escapeHtml(e && e.message ? e.message : "Unknown error") + '</p>';
+  }
+}
+function downloadEvidencePack() {
+  if (!window.lastEvidencePack) { alert("Build an evidence pack first."); return; }
+  var blob = new Blob([JSON.stringify(window.lastEvidencePack, null, 2)], { type: "application/json" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "trueorigin-evidence-pack.json";
+  a.click();
 }
 async function generateAndRegister() {
   var status = document.getElementById("registerStatus");
