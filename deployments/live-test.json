@@ -1,0 +1,21 @@
+{
+  "network": "amoy",
+  "chainId": 80002,
+  "version": "0.3.0",
+  "contract": "0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5",
+  "maker": "0x7D1FBFbf7c51Ff204B12f3cE1Ffb8e980Fe410c6",
+  "makerName": "TrueOrigin Live Maker",
+  "registerMakerTx": "0x2241055aa9a9eb513fcabdce16b95d231c4c992fefc330aed9aa478de4cd1dfb",
+  "registerMakerBlock": 54908905,
+  "product": "TrueOrigin Live Test Honey 250g",
+  "gtin": "09506000134352",
+  "batch": "LIVE2026A",
+  "serials": [
+    "TESTHONEJDRT3H3WFVT5G50C",
+    "TESTHONEA2CRS4WGZTC3LOOP",
+    "TESTHONE7AP81ME13HMXRDYN"
+  ],
+  "registerBatchTx": "0xc43fe1c8ca0e0b0cdd4058085fd2b64e3e345f0643d04ccaf55ac81046b2a15a",
+  "registerBatchBlock": 54908911,
+  "explorer": "https://amoy.polygonscan.com/address/0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5"
+}
