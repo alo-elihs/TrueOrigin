@@ -1,9 +1,6 @@
-# TrueOrigin on chain, v0.2, Polygon Amoy
+# TrueOrigin on chain, v0.3 LIVE, Polygon Amoy
 
-This is the real chain version of TrueOrigin. The demo in v0.1 kept the
-ledger in one browser. In v0.2 the ledger is a smart contract on the
-Polygon Amoy testnet, so any shopper anywhere can read the same record,
-the same scan count, and the same signatures.
+TrueOrigin v0.3 is LIVE, not demo. Any producer can register as a maker, register a real batch on chain, print QR labels, and any shopper can scan them live. The ledger is a smart contract on the Polygon Amoy testnet, so any shopper anywhere can read the same record, the same scan count, and the same signatures. This is still Amoy testnet, not mainnet, until Abass chooses mainnet.
 
 ## What lives on chain, and what does not
 
@@ -108,25 +105,92 @@ HON2026A) and `OLV2026B001` (Cold Pressed Olive Oil 750ml, GTIN
 09506000134369, batch OLV2026B). It prints the transaction hash and
 the explorer link for each one.
 
-## Live deployment
+## Live deployment, v0.3
 
-Deployed on 8 December 2026. Source of truth for the address is
-`deployments/amoy.json`.
+Deployed 8 December 2026. Source of truth for the address is
+`deployments/amoy.json`. The v0.2 contract is kept as the previous
+contract in that file, for reference. The scan page and the producer
+tool both point at the v0.3 contract.
 
 | Item | Value |
 | --- | --- |
-| Contract | `ProductRegistry` at `0xA1DA8f0690d9E0596cE5558d8479592BADf3c361` |
-| Explorer | https://amoy.polygonscan.com/address/0xA1DA8f0690d9E0596cE5558d8479592BADf3c361 |
+| Contract | `ProductRegistry` v0.3 at `0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5` |
+| Explorer | https://amoy.polygonscan.com/address/0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5 |
 | Chain | Polygon Amoy, chain id 80002 |
 | Deployer and maker | `0x359AB59569B50AA28346D5404CeeAfDF4B626c87` |
-| Maker added | tx `0x7fb92978fa01411ca61b774ab739211a77be112ddb69497c675b42adf70719e2` |
-| HON2026A001 registered | block 54907744, tx `0xd00cfb96c39384fb560176de62b0ce2470f3808ae10f1f76f33fe718293e00e2` |
-| OLV2026B001 registered | block 54907749, tx `0xe9e893c4dced81dfdd83e71f1b1ff761407a9b1a7819535bf49cdabac258dfb2` |
+| Maker added | tx `0xcffa867caba0976d212c1e208df59d692a546763cd5ddae00b15da24b0af64f0` |
+| Previous contract, v0.2 | `0xA1DA8f0690d9E0596cE5558d8479592BADf3c361` |
+| Live test maker | `0x7D1FBFbf7c51Ff204B12f3cE1Ffb8e980Fe410c6`, open maker, registered tx `0x2241055aa9a9eb513fcabdce16b95d231c4c992fefc330aed9aa478de4cd1dfb`, block 54908905 |
+| Live test batch | 3 units, batch LIVE2026A, serials TESTHONEJDRT3H3WFVT5G50C, TESTHONEA2CRS4WGZTC3LOOP, TESTHONE7AP81ME13HMXRDYN, registerBatch tx `0xc43fe1c8ca0e0b0cdd4058085fd2b64e3e345f0643d04ccaf55ac81046b2a15a`, block 54908911 |
 
-The default Amoy RPC was unreachable from the build machine, so the
-deploy used the backup RPC
-`https://polygon-amoy-bor-rpc.publicnode.com`, saved in the local
-`.env`. The scan page tries that RPC first, then the official RPC.
+Live test notes: the first live test attempt funded a fresh maker with
+only 0.05 test POL, and the batch of 3 units cost about 0.11 POL in
+gas at that moment, so it ran out of gas. Funding the maker with 0.2
+test POL fixed it. A producer registering a batch on Amoy should
+hold at least 0.2 test POL. Gas on mainnet will be different, and
+will be real money, so batch size and gas price matter there.
+
+## How a producer registers a real product, live
+
+1. Open `producer.html`, connect a wallet with MetaMask, and switch
+   to Polygon Amoy, chain id 80002. The page does this for you.
+2. Register as a maker with your maker name. This calls
+   `registerMaker` on chain. You are an open maker until the owner
+   verifies you with `verifyMaker`. The scan page shows open makers
+   as Open maker and owner approved makers as Verified maker.
+3. Fill in the product, GTIN, batch, produced date, expiry date, and
+   lab result. Company prefix and product prefix stay fixed per maker
+   and per product.
+4. Generate serials. Each serial is wallet style, 24 characters,
+   company prefix plus product prefix plus 12 random characters plus
+   a 4 character checksum, verified before registration.
+5. Sign each birth record in your wallet and register the whole
+   batch in one `registerBatch` transaction, up to 20 units per
+   transaction. The page shows the transaction hash and the explorer
+   link, then the printable QR labels.
+6. Download the record as JSON and keep it safe. The hash of that
+   JSON is what is stored on chain. Print the labels, stick one on
+   each unit, and shoppers can scan them live at once.
+
+## How a shopper scans live
+
+1. Open `scan.html`, or scan a QR code with a phone camera. Live
+   is the default mode. Test mode is demo data only, and is clearly
+   marked, with a toggle.
+2. The page checks the wallet style checksum first, then queries
+   the live contract with free view calls, no wallet and no gas.
+3. Green means the serial is registered on chain, the signature
+   checks out, the hash matches when an off chain record is
+   available, the concealed code is unused, and the scan count is
+   zero. Amber means it was scanned before on chain. Red means it
+   was not registered on TrueOrigin, or it was deactivated, or the
+   signature or hash does not match, or the concealed code was
+   already used.
+4. Unknown serials show Not registered on TrueOrigin, Red, not
+   demo data. If the chain cannot be reached, the page says so
+   plainly, and does not pretend the product was checked.
+
+## Product data off chain, now and next
+
+For v0.3 the full birth record JSON lives with the producer. The
+producer downloads it from the producer tool, keeps it, and shares
+it with a buyer, a lab, or a shop on request. Only its keccak256
+hash is stored on chain, in `productHash`, with the GTIN, serial,
+batch, expiry, maker address, signature, and signer. The scan page
+shows the on chain record even when no off chain JSON is available,
+using `getProduct` and `verifyProduct`: maker, signer, batch,
+expiry, registered date, scan count, deactivated state, concealed
+state, product hash, and serial hash. When an off chain record is
+available, for the demo products or for a producer JSON, the page
+recomputes the hash and shows Hash matches Yes or No.
+
+What replaces this next is IPFS. The producer JSON will be published
+to IPFS, for example with Pinata or web3.storage on a free tier, and
+its CID will be stored with the product, either in a journey event
+or in a future contract field, so any shopper can fetch the full
+record from IPFS by CID and check its hash against the chain, with
+no producer server needed. Until then, the producer download is
+the off chain store, and the chain is the proof.
 
 ## How scan.html reads the contract
 
@@ -245,9 +309,12 @@ signature made off chain verifies on chain.
 1. This contract is not audited. It is a testnet prototype, for Amoy
    only. Do not deploy it to mainnet, and do not trust it with real
    money or real product claims, until it has a review.
-2. Only the owner can approve or remove makers, and only the owner
-   can deactivate a whole batch. A maker can register its own units,
-   add its own journey events, and deactivate its own units.
+2. In v0.3 any producer can self register as an open maker, and only
+   the owner can mark a maker verified, or remove a maker. Only the
+   owner can deactivate a whole batch. A maker can register its own
+   units, add its own journey events, and deactivate its own units.
+   Open makers are shown as open, not verified, so a fake maker
+   cannot pretend to be verified.
 3. A ledger cannot prove the first entry was true. It proves the
    entry was not changed after it was written, and it proves who
    signed it. Verified maker onboarding is still a human process,
@@ -257,10 +324,12 @@ signature made off chain verifies on chain.
 5. Testnet state can be reset, and test POL has no value. Treat
    every Amoy record as a demo record.
 
-## Known limits of v0.2
+## Known limits of v0.3
 
 1. `recordScan` is permissionless and needs a gas payer, so the
-   shopper scan flow still needs a relayer before it is fully live.
+   shopper scan flow still needs a relayer before scans are recorded
+   on chain. Reads give the live verdict now, and the on chain scan
+   count grows only when a signed caller records a scan.
 2. The concealed code flow is modelled on chain with a used flag,
    but the producer tool does not yet print a concealed code inside
    the pack. That is still a v0.2 follow on.
