@@ -24,6 +24,12 @@ const Verify = globalThis.TrueOriginVerify;
 const artifact = JSON.parse(
   readFileSync(new URL("../build/ProductRegistry.json", import.meta.url), "utf8")
 );
+const viewsArtifact = JSON.parse(
+  readFileSync(new URL("../build/ProductRegistryViews.json", import.meta.url), "utf8")
+);
+// The live contract is v0.4: live reads use its pinned ABI, not the
+// v0.8 build artifact, whose read functions moved to the views contract.
+import { V04_ABI } from "./v04-abi.mjs";
 const deployment = JSON.parse(
   readFileSync(new URL("../deployments/amoy.json", import.meta.url), "utf8")
 );
@@ -35,8 +41,11 @@ const RPCS = [
   "https://rpc-amoy.polygon.technology",
 ];
 
-const functions = artifact.abi.filter((e) => e.type === "function").map((e) => e.name);
-const events = artifact.abi.filter((e) => e.type === "event").map((e) => e.name);
+// v0.8: read functions live on the views contract, writes and
+// events on the registry, so the presence check spans both ABIs.
+const allEntries = [...artifact.abi, ...viewsArtifact.abi];
+const functions = allEntries.filter((e) => e.type === "function").map((e) => e.name);
+const events = allEntries.filter((e) => e.type === "event").map((e) => e.name);
 
 async function connect() {
   for (const url of RPCS) {
@@ -125,7 +134,7 @@ test("v0.3 open maker is not a maker on the v0.4 contract, deployer is Verified"
     console.log("chain-verify: no Amoy RPC answered, skipping live maker check");
     return;
   }
-  const contract = new ethers.Contract(deployment.contract, artifact.abi, provider);
+  const contract = new ethers.Contract(deployment.contract, V04_ABI, provider);
   const info = await contract.makerInfo(liveTest.maker);
   assert.equal(info[0], false, "v0.3 live maker is not approved on v0.4");
   const level = Verify.levelFromMakerInfo(info[0], info[1], info[2]);
@@ -144,7 +153,7 @@ test("v0.4 live prefix and level checks, skipped until v0.4 deploys", async () =
     console.log("chain-verify: no Amoy RPC answered, skipping v0.4 live checks");
     return;
   }
-  const contract = new ethers.Contract(deployment.contract, artifact.abi, provider);
+  const contract = new ethers.Contract(deployment.contract, V04_ABI, provider);
   const owner = await contract.getPrefixOwner("TEST");
   assert.ok(owner === ethers.ZeroAddress || ethers.isAddress(owner), "getPrefixOwner returns an address");
   const level = await contract.makerVerificationLevel(deployment.deployer);
