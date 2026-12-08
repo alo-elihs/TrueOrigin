@@ -1,5 +1,6 @@
 // Live chain adapter for the TrueOrigin relayer, v0.6.
-// Talks to the v0.4 ProductRegistry on Polygon Amoy with ethers.
+// Talks to the v0.8 ProductRegistry on Polygon Amoy with ethers.
+// Writes go to the registry, reads go to the views contract.
 // Amoy only: the adapter refuses any chain id other than 80002.
 // The relayer private key is passed in, never read from a file
 // here, never printed, never logged. Only the relayer wallet
@@ -8,7 +9,9 @@ import { ethers } from "ethers";
 
 export const CHAIN_ID = 80002;
 export const CONTRACT_ADDRESS_DEFAULT =
-  "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9";
+  "0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7";
+export const VIEWS_ADDRESS_DEFAULT =
+  "0x18e018F13884f6eaaE01ac2b44ac3e2affffEfF1";
 
 // Minimal ABI: only the functions the relayer calls. The full
 // ABI is in build/ProductRegistry.json.
@@ -19,20 +22,24 @@ export const RELAYER_ABI = [
   "function requestVerification(bytes32 evidenceHash, string legalName, string businessReg, string gs1Prefix, string domain, string email) external",
   "function claimCompanyPrefix(string companyPrefix, string gs1Prefix, bytes32 domainProofHash, bytes32 gs1ProofHash) external",
   "function claimPrefix(string companyPrefix, bytes32 proofHash) external",
+  "function isMaker(address maker) view returns (bool)",
+];
+export const VIEWS_ABI = [
   "function isSerialUsed(string gtin, string serial) view returns (bool exists, uint256 scanCount, bool concealedUsed)",
   "function makerVerificationLevel(address maker) view returns (uint8)",
-  "function isMaker(address maker) view returns (bool)",
   "function getMakerVerification(address maker) view returns (uint8 level, bytes32 evidenceHash, uint64 verifiedAt, bytes32 labAttestationHash, bool deactivated)",
   "function getPrefixOwner(string companyPrefix) view returns (address)",
 ];
 
-export function createLiveChain({ rpcUrl, privateKey, contractAddress }) {
+export function createLiveChain({ rpcUrl, privateKey, contractAddress, viewsContractAddress }) {
   if (!rpcUrl) throw new Error("AMOY_RPC_URL is required.");
   if (!privateKey) throw new Error("RELAYER_PRIVATE_KEY is required.");
   const address = contractAddress || CONTRACT_ADDRESS_DEFAULT;
+  const viewsAddress = viewsContractAddress || VIEWS_ADDRESS_DEFAULT;
   const provider = new ethers.JsonRpcProvider(rpcUrl);
   const relayerWallet = new ethers.Wallet(privateKey, provider);
   const contract = new ethers.Contract(address, RELAYER_ABI, provider);
+  const viewsContract = new ethers.Contract(viewsAddress, VIEWS_ABI, provider);
   const relayerContract = new ethers.Contract(address, RELAYER_ABI, relayerWallet);
 
   async function checkChainId() {
@@ -50,21 +57,21 @@ export function createLiveChain({ rpcUrl, privateKey, contractAddress }) {
     provider,
     checkChainId,
     async getMakerLevel(maker) {
-      return Number(await contract.makerVerificationLevel(maker));
+      return Number(await viewsContract.makerVerificationLevel(maker));
     },
     async isMaker(maker) {
       return await contract.isMaker(maker);
     },
     async isDeactivated(maker) {
-      const v = await contract.getMakerVerification(maker);
+      const v = await viewsContract.getMakerVerification(maker);
       return !!v[4];
     },
     async isSerialUsed(gtin, serial) {
-      const r = await contract.isSerialUsed(gtin, serial);
+      const r = await viewsContract.isSerialUsed(gtin, serial);
       return { exists: r[0], scanCount: Number(r[1]), concealedUsed: r[2] };
     },
     async getPrefixOwner(companyPrefix) {
-      return await contract.getPrefixOwner(companyPrefix);
+      return await viewsContract.getPrefixOwner(companyPrefix);
     },
     async fund(to, amountPol) {
       // Top up only when the wallet is below the amount asked
@@ -128,14 +135,14 @@ export function createLiveChain({ rpcUrl, privateKey, contractAddress }) {
       // Capture the used flag before the call, because after a
       // first concealed use the flag is true, and that must not
       // be reported as already used.
-      const before = await contract.isSerialUsed(gtin, serial);
+      const before = await viewsContract.isSerialUsed(gtin, serial);
       const tx = await relayerContract.recordScan(gtin, serial, place || "", !!concealedCheck);
       const receipt = await tx.wait();
       // The ScanRecorded event carries the new scan count and
       // whether the concealed code was already used. Re-read
       // the serial instead of parsing logs, so the return shape
       // stays the same as the mock chain in tests.
-      const after = await contract.isSerialUsed(gtin, serial);
+      const after = await viewsContract.isSerialUsed(gtin, serial);
       return {
         hash: tx.hash,
         blockNumber: receipt.blockNumber,
