@@ -1,4 +1,4 @@
-// Browser scan flow test, run in Node against the live Amoy contract, v0.3.
+// Browser scan flow test, run in Node against the live Amoy contract, v0.4.
 // Loads the real browser files core/identity.js, core/ledger.js and
 // verify.js, with ethers from node_modules standing in for the CDN
 // UMD build the page loads. Reads only, no wallet, no private key.
@@ -25,34 +25,41 @@ const liveTest = JSON.parse(
 const LIVE_SERIAL = liveTest.serials[0];
 const LIVE_GTIN = liveTest.gtin;
 
-test("chain config points at the live v0.3 Amoy contract", () => {
-  assert.equal(Verify.chain.address, "0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5");
+test("chain config points at the live v0.4 Amoy contract", () => {
+  assert.equal(Verify.chain.address, "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9");
   assert.equal(Verify.chain.chainId, 80002);
   assert.equal(Verify.chain.rpcs[0], "https://polygon-amoy-bor-rpc.publicnode.com");
   assert.ok(Verify.chain.abi.some((f) => f.startsWith("function verifyProduct")));
   assert.ok(Verify.chain.abi.some((f) => f.startsWith("function getProduct")));
   assert.ok(Verify.chain.abi.some((f) => f.startsWith("function getEvents")));
   assert.ok(Verify.chain.abi.some((f) => f.startsWith("function isSerialUsed")));
+  assert.ok(Verify.chain.abi.some((f) => f.startsWith("function makerVerificationLevel")));
+  assert.ok(Verify.chain.abi.some((f) => f.startsWith("function getMakerVerification")));
+  assert.ok(Verify.chain.abi.some((f) => f.startsWith("function productVerificationLevel")));
   assert.equal(typeof Verify.verdictLive, "function");
+  assert.equal(typeof Verify.applyVerificationLevel, "function");
+  assert.equal(Verify.verificationLabel(0), "Unverified");
+  assert.equal(Verify.verificationLabel(3), "Certified");
 });
 
-test("live serial verifies on chain, Green, in Live mode", async () => {
+// v0.4: the v0.3 live test serials are not on the v0.4 contract, so
+// Live mode correctly shows Not registered, Red, and Test mode falls
+// back to demo data, which does not contain them either, so Red Not
+// found. The chain record itself was good on v0.3; only the contract
+// changed.
+test("v0.3 live serial is Not registered on the v0.4 contract, Live mode", async () => {
   const v = await Verify.verdictLive(LIVE_SERIAL, LIVE_GTIN, "");
   assert.equal(v.source, "live");
-  assert.equal(v.level, "green");
+  assert.equal(v.level, "red");
+  assert.equal(v.title, "Not registered on TrueOrigin");
   assert.equal(v.chainAvailable, true);
-  assert.equal(v.chain.scanCount, 0);
-  assert.equal(v.chain.concealedUsed, false);
-  assert.equal(v.chain.deactivated, false);
-  assert.equal(v.chain.signatureOk, true);
-  assert.equal(v.chain.maker.toLowerCase(), liveTest.maker.toLowerCase());
-  assert.equal(v.product.name, "Product registered on chain");
 });
 
-test("live serial verifies on chain, Green, in Test mode too", async () => {
+test("v0.3 live serial is not on chain in Test mode either, demo Red", async () => {
   const v = await Verify.verdictOnChain(LIVE_SERIAL, LIVE_GTIN, "");
-  assert.equal(v.source, "chain");
-  assert.equal(v.level, "green");
+  assert.equal(v.source, "demo");
+  assert.equal(v.level, "red");
+  assert.equal(v.title, "Not found");
 });
 
 test("v0.2 demo serial is Not registered in Live mode, Red", async () => {
