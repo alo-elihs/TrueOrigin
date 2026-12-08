@@ -13,7 +13,7 @@
   var CHAIN = {
     name: "Polygon Amoy",
     chainId: 80002,
-    address: "0xA1DA8f0690d9E0596cE5558d8479592BADf3c361",
+    address: "0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5",
     explorer: "https://amoy.polygonscan.com",
     rpcs: [
       "https://polygon-amoy-bor-rpc.publicnode.com",
@@ -370,6 +370,58 @@
     return chainVerdict("green", "Authentic, first use", "This serial is registered on Polygon Amoy, the signature checks out" + (hashChecked ? ", the hash matches the off chain record" : "") + ", the concealed code has not been used, and the on chain scan count is zero.", product, chain, checksum, useGtin, serial, verified[3]);
   }
 
+  /* v0.3 LIVE verdict. Live is the default, demo is only a test mode.
+     Same chain lookup as verdictOnChain, but no demo fallback.
+     Not on chain means Red, Not registered on TrueOrigin.
+     Chain unreachable means Red, Chain could not be reached, with the
+     reason, so a shopper never mistakes a failed lookup for a verdict. */
+  async function verdictLive(serial, gtin, place) {
+    var v = await verdictOnChain(serial, gtin, place);
+    if (v.source === "chain") {
+      v.source = "live";
+      return v;
+    }
+    if (v.source === "checksum") {
+      v.source = "live";
+      return v;
+    }
+    var notice = v.chainNotice || "";
+    if (v.chainAvailable && notice.indexOf("not registered") >= 0) {
+      return {
+        level: "red",
+        title: "Not registered on TrueOrigin",
+        detail: "This serial is not registered on the Polygon Amoy contract. No maker registered this exact unit, so do not trust it.",
+        product: null,
+        scans: [],
+        signatureOk: false,
+        source: "live",
+        chainAvailable: true,
+        chainError: null,
+        chainNotice: notice,
+        chain: null,
+        checksum: v.checksum || null,
+        gtin: v.gtin || gtin || null,
+        serial: v.serial || String(serial || "").trim().toUpperCase()
+      };
+    }
+    return {
+      level: "red",
+      title: "Chain could not be reached",
+      detail: "The live check could not reach Polygon Amoy. " + (notice || "Try again in a moment.") + " This is not a verdict about the product, the chain was not checked.",
+      product: null,
+      scans: [],
+      signatureOk: false,
+      source: "live",
+      chainAvailable: false,
+      chainError: notice || null,
+      chainNotice: notice || null,
+      chain: null,
+      checksum: v.checksum || null,
+      gtin: v.gtin || gtin || null,
+      serial: v.serial || String(serial || "").trim().toUpperCase()
+    };
+  }
+
   global.TrueOriginVerify = {
     demo: DEMO,
     chain: CHAIN,
@@ -377,6 +429,7 @@
     loadExamples: loadExamples,
     verdictFor: verdictFor,
     verdictOnChain: verdictOnChain,
+    verdictLive: verdictLive,
     canonicalBirthJson: canonicalBirthJson,
     recordScan: recordScan
   };
