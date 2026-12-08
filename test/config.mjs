@@ -24,13 +24,15 @@ function readConfigJs() {
 
 test("VERSION.json is the source of truth: contract, chain, relayer URL", () => {
   const version = readJson("../VERSION.json");
-  assert.equal(version.contract, "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9");
+  assert.equal(version.contract, "0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7");
   assert.equal(version.chainId, 80002);
-  assert.equal(version.contractVersion, "0.4");
+  assert.equal(version.contractVersion, "0.8");
+  assert.equal(version.viewsContract, "0x18e018F13884f6eaaE01ac2b44ac3e2affffEfF1");
+  assert.equal(version.directoryContract, "0x18AAC3dD7f1b4703042AEE002660dFE989ccfA34");
   assert.equal(version.version, "0.8.0");
   assert.equal(version.relayerUrl, "");
   assert.equal(version.relayerStatus, "built in v0.6, not deployed");
-  assert.equal(version.liveSiteVersion, "0.4");
+  assert.equal(version.liveSiteVersion, "0.8");
   assert.equal(version.auditStatus, "unaudited");
 });
 
@@ -40,6 +42,8 @@ test("config.js agrees with VERSION.json and deployments/amoy.json", () => {
   const config = readConfigJs();
   assert.equal(config.contract, version.contract);
   assert.equal(config.contract, deployment.contract);
+  assert.equal(config.viewsContract, version.viewsContract);
+  assert.equal(config.viewsContract, deployment.viewsContract);
   assert.equal(config.chainId, version.chainId);
   assert.equal(config.chainId, deployment.chainId);
   assert.equal(config.relayerUrl, version.relayerUrl);
