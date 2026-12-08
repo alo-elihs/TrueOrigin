@@ -132,7 +132,9 @@ const Identity = globalThis.TrueOriginIdentity;
 
 export const CHAIN_ID = 80002;
 export const CONTRACT_ADDRESS_DEFAULT =
-  "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9";
+  "0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7";
+export const VIEWS_ADDRESS_DEFAULT =
+  "0x18e018F13884f6eaaE01ac2b44ac3e2affffEfF1";
 export const EXPLORER = "https://amoy.polygonscan.com";
 export const RELAYER_VERSION = "0.8.0";
 
