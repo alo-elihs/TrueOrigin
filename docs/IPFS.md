@@ -60,6 +60,22 @@ and compares it with the product hash stored on chain. A match
 means the record was not changed after registration. A mismatch
 is a warning on the scan page.
 
+## Worldwide scope
+
+TrueOrigin is for the whole world, every country, not only
+Nigeria and the UK. IPFS has no country limit: any producer in
+any country can publish a birth record, and any shopper in any
+country can fetch it from a public gateway. The gateways above
+serve every country the same way. Nigeria CAC and UK Companies
+House are examples of country registries, not a limit. Where a
+country has no free registry API, the check falls back to manual
+human review, never to a pass, and never to a rejection just
+because of the country. The same applies to GS1, domain,
+trademark, and lab checks, and to language, currency, and
+timezone in the scan result: the scan page shows dates in plain
+ISO form, amounts in the currency the maker states, and verdicts
+in English and French, with more languages to follow.
+
 ## Code
 
 `core/ipfs.js` holds `publishBirthRecord`, `fetchBirthRecordByCid`,
