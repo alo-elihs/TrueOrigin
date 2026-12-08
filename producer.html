@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrueOrigin producer tool, register a batch</title>
+<meta name="description" content="Register a batch with only a phone and a printer. Generate unique serials and print QR labels.">
+<style>
+body{margin:0;font-family:system-ui,Arial,sans-serif;background:#f7f5ef;color:#14201a;line-height:1.6}
+header{background:#0f3d2e;color:#fff;padding:20px}
+header a{color:#fff}
+main{max-width:760px;margin:0 auto;padding:20px}
+.card{background:#fff;border:1px solid #d8d2c2;border-radius:14px;padding:20px;margin:18px 0}
+label{display:block;font-weight:700;margin-top:12px}
+input,select,textarea{width:100%;box-sizing:border-box;padding:11px;border:1px solid #9aa89d;border-radius:10px;font-size:16px}
+button{background:#0f3d2e;color:#fff;border:0;padding:13px 20px;border-radius:10px;font-weight:700;font-size:16px;cursor:pointer;margin-top:14px}
+.labelGrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.qrLabel{border:2px solid #14201a;border-radius:10px;padding:12px;text-align:center;break-inside:avoid}
+.qrLabel p{margin:6px 0;font-size:13px}
+.small{font-size:14px;color:#4a5a50}
+a{color:#0f3d2e}
+@media print{
+body{background:#fff}
+header,.noPrint{display:none}
+main{max-width:100%;padding:0}
+.card{border:0;padding:0}
+.labelGrid{grid-template-columns:1fr 1fr}
+}
+</style>
+</head>
+<body>
+<header>
+<main style="padding:0">
+<p style="margin:0"><a href="index.html">TRUEORIGIN</a></p>
+<h1 style="margin:6px 0 0;font-size:26px">Producer tool</h1>
+<p style="margin:4px 0 0;opacity:.92">Register a batch with only a phone and a printer. Print QR labels, then scan them to check.</p>
+</main>
+</header>
+<main>
+<div class="card noPrint">
+<label for="maker">Maker name</label>
+<input id="maker" value="Sunrise Bee Farm">
+<label for="makerLocation">Maker location</label>
+<input id="makerLocation" value="Ilorin, Nigeria">
+<label for="product">Product name</label>
+<input id="product" value="Wildflower Honey 500g">
+<label for="gtin">GTIN, 14 digits</label>
+<input id="gtin" value="09506000134352">
+<label for="batch">Batch</label>
+<input id="batch" value="HON2026A">
+<label for="produced">Produced date</label>
+<input id="produced" value="20 Nov 2026">
+<label for="expiry">Expiry date</label>
+<input id="expiry" value="20 Nov 2028">
+<label for="labResult">Lab result</label>
+<textarea id="labResult" rows="2">Passed. Moisture 17.2 percent. No added sugar found.</textarea>
+<label for="prefix">Serial prefix, 3 letters</label>
+<input id="prefix" value="HON" maxlength="3">
+<label for="count">How many labels</label>
+<select id="count"><option>10</option><option>5</option><option>20</option></select>
+<button type="button" onclick="generateLabels()">Generate 10 unique serials and QR labels</button>
+<p class="small">Each serial is unique, with crypto random characters. The QR code is a GS1 Digital Link, so it works at checkout and on a phone. The concealed single use code is not printed here in the demo. In a real launch it would be printed inside the pack, under a seal.</p>
+</div>
+
+<div id="output"></div>
+
+<div class="card noPrint">
+<h2 style="margin-top:0">How to use the labels</h2>
+<ol>
+<li>Print this page. Cut out the labels and stick one on each unit.</li>
+<li>Scan a label with the scan page to check it shows Green on first use.</li>
+<li>Keep the batch record safe. In the demo the record is saved in your browser only.</li>
+<li>Download the record as JSON to share it with a buyer or a lab.</li>
+</ol>
+<p><button type="button" onclick="window.print()">Print labels</button> <button type="button" onclick="downloadRecord()" style="background:#fff;color:#0f3d2e;border:2px solid #0f3d2e">Download record as JSON</button></p>
+<p><a href="index.html">Back to home</a> | <a href="scan.html">Scan page</a></p>
+</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+<script src="core/identity.js"></script>
+<script src="core/ledger.js"></script>
+<script src="verify.js"></script>
+<script>
+var lastRecord = null;
+function generateLabels() {
+  var maker = document.getElementById("maker").value.trim();
+  var makerLocation = document.getElementById("makerLocation").value.trim();
+  var product = document.getElementById("product").value.trim();
+  var gtin = document.getElementById("gtin").value.trim();
+  var batch = document.getElementById("batch").value.trim();
+  var produced = document.getElementById("produced").value.trim();
+  var expiry = document.getElementById("expiry").value.trim();
+  var labResult = document.getElementById("labResult").value.trim();
+  var prefix = document.getElementById("prefix").value.trim().toUpperCase() || "TRU";
+  var count = parseInt(document.getElementById("count").value, 10) || 10;
+  if (!TrueOriginIdentity.validateGTIN(gtin)) {
+    alert("GTIN check digit does not match. Try 09506000134352 for honey or 09506000134369 for olive oil.");
+    return;
+  }
+  var serials = TrueOriginIdentity.generateSerials(prefix, count, 1);
+  var record = TrueOriginIdentity.createBirthRecord({ serial: serials[0], gtin: gtin, product: product, maker: maker, makerLocation: makerLocation, batch: batch, produced: produced, expiry: expiry, labResult: labResult, certificates: [] });
+  record.serials = serials;
+  lastRecord = record;
+  TrueOriginIdentity.sha256Hex(JSON.stringify(record)).then(function (hash) {
+    var data = TrueOriginLedger.load();
+    TrueOriginLedger.addRecord(data, record, hash);
+    var out = document.getElementById("output");
+    out.innerHTML = '<div class="card"><h2 style="margin-top:0">Labels for ' + product + '</h2><p>Maker: ' + maker + ', ' + makerLocation + '<br>Batch: ' + batch + ' | Produced: ' + produced + ' | Expiry: ' + expiry + '<br>Record hash: ' + hash.slice(0, 24) + '...</p><div class="labelGrid" id="labelGrid"></div></div>';
+    var grid = document.getElementById("labelGrid");
+    serials.forEach(function (serial) {
+      var link = TrueOriginIdentity.formatDigitalLink(gtin, serial);
+      var div = document.createElement("div");
+      div.className = "qrLabel";
+      div.innerHTML = "<p><strong>" + product + "</strong><br>" + maker + "<br>Batch " + batch + "</p><canvas></canvas><p>Serial: " + serial + "<br>" + link + "</p>";
+      grid.appendChild(div);
+      var canvas = div.querySelector("canvas");
+      if (window.QRCode) {
+        QRCode.toCanvas(canvas, link, { width: 140 }, function (err) { if (err) { canvas.outerHTML = "<p>QR code could not load. Link: " + link + "</p>"; } });
+      } else {
+        canvas.outerHTML = "<p>QR library did not load. Link: " + link + "</p>";
+      }
+    });
+    out.scrollIntoView();
+  });
+}
+function downloadRecord() {
+  if (!lastRecord) { alert("Generate labels first."); return; }
+  var blob = new Blob([JSON.stringify(lastRecord, null, 2)], { type: "application/json" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "trueorigin-record.json";
+  a.click();
+}
+</script>
+</body>
+</html>
