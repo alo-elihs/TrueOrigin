@@ -149,7 +149,7 @@ export const CONTRACT_ADDRESS_DEFAULT =
 export const VIEWS_ADDRESS_DEFAULT =
   "0x18e018F13884f6eaaE01ac2b44ac3e2affffEfF1";
 export const EXPLORER = "https://amoy.polygonscan.com";
-export const RELAYER_VERSION = "0.9.0";
+export const RELAYER_VERSION = "0.9.1";
 
 // CORS allowlist. The TrueOrigin site origin, plus localhost
 // for local testing. Configurable with RELAYER_ALLOWED_ORIGINS,
