@@ -1,4 +1,4 @@
-// TrueOrigin v0.3 live test on Polygon Amoy.
+// TrueOrigin v0.8 live test on Polygon Amoy.
 // Run after deploy: npm run register-live-test
 // Proves open maker onboarding end to end, with real money on testnet only:
 // 1. The deployer test wallet funds a fresh random wallet with 0.2 test POL.
@@ -29,6 +29,7 @@ function loadEnv(path) {
 
 const env = loadEnv(new URL("../.env", import.meta.url));
 const artifact = JSON.parse(readFileSync(new URL("../build/ProductRegistry.json", import.meta.url), "utf8"));
+const viewsArtifact = JSON.parse(readFileSync(new URL("../build/ProductRegistryViews.json", import.meta.url), "utf8"));
 const deployment = JSON.parse(readFileSync(new URL("../deployments/amoy.json", import.meta.url), "utf8"));
 const contractAddress = deployment.contract;
 if (!contractAddress) {
@@ -56,6 +57,8 @@ await fundTx.wait();
 console.log("Fund tx:", fundTx.hash);
 
 const contractMaker = new ethers.Contract(contractAddress, artifact.abi, maker);
+// v0.8: reads (getProduct, verifyProduct) live on the views contract.
+const viewsContract = new ethers.Contract(deployment.viewsContract, viewsArtifact.abi, provider);
 console.log("Registering maker on chain, name: TrueOrigin Live Maker...");
 const regTx = await contractMaker.registerMaker("TrueOrigin Live Maker");
 const regReceipt = await regTx.wait();
@@ -111,8 +114,8 @@ console.log("registerBatch tx:", batchTx.hash, "block:", batchReceipt.blockNumbe
 console.log("Explorer:", `https://amoy.polygonscan.com/tx/${batchTx.hash}`);
 
 for (let i = 0; i < serials.length; i++) {
-  const onChain = await contractMaker.getProduct(product.gtin, serials[i]);
-  const verified = await contractMaker.verifyProduct(product.gtin, serials[i], hashes[i]);
+  const onChain = await viewsContract.getProduct(product.gtin, serials[i]);
+  const verified = await viewsContract.verifyProduct(product.gtin, serials[i], hashes[i]);
   console.log(serials[i], "maker", onChain.maker, "exists", verified[0], "hashMatches", verified[1], "signatureOk", verified[3], "scanCount", verified[6].toString());
   if (!verified[0] || !verified[1] || !verified[3]) {
     console.error("Live verification failed for", serials[i]);
