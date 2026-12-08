@@ -87,7 +87,7 @@ writeFileSync(
     {
       network: "amoy",
       chainId: 80002,
-      version: "0.3.0",
+      version: "0.4.0",
       contract: address,
       previousContract,
       deployer: wallet.address,
