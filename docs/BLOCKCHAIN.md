@@ -5,7 +5,127 @@ contract is v0.4, at `0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9`.
 See "Live deployment, v0.4" below, and "v0.4 verified maker system"
 for what v0.4 changes.
 
-TrueOrigin v0.3 is LIVE, not demo. Any producer can register as a maker, register a real batch on chain, print QR labels, and any shopper can scan them live. The ledger is a smart contract on the Polygon Amoy testnet, so any shopper anywhere can read the same record, the same scan count, and the same signatures. This is still Amoy testnet, not mainnet, until Abass chooses mainnet.
+TrueOrigin v0.4 is LIVE, not demo. Any producer can register as a maker, register a real batch on chain, print QR labels, and any shopper can scan them live. The ledger is a smart contract on the Polygon Amoy testnet, so any shopper anywhere can read the same record, the same scan count, and the same signatures. This is still Amoy testnet, not mainnet, until Abass chooses mainnet.
+
+## v0.5 pack types, two step scan, zero cost
+
+v0.5 changes the producer and scan pages only, no new contract.
+The live contract stays v0.4. Pack types: Box, concealed code
+inside the pack under a seal; Bottle cap, concealed code under
+the cap, for water, soft drinks and other single exposed
+products; Label scratch, concealed code on the label under a
+scratch layer. The producer tool asks for the pack type, prints
+the second code in the right place, and the JSON download holds
+the pack type, the placement, and the concealed code hashes.
+
+Consumer check is two steps. Step 1, before you buy: point a
+phone camera at the public QR, one tap opens the camera when
+the browser supports a QR detector, manual entry is the
+fallback, no app, no account, no wallet, no sign in, verdict
+in seconds. Step 2, after you open: enter the concealed code
+from the place the pack type says. It is verified locally by
+SHA 256 hash, shows First use or Already used, and is recorded
+as used in local storage on that device only. On chain
+recording needs the relayer, built in v0.6 and not deployed yet.
+
+Zero cost stack: GitHub Pages free, no custom domain needed,
+Polygon Amoy testnet free, test POL free from the faucet, no
+paid service, no backend server, no real money. Producer
+registration still needs a wallet and free test POL on Amoy.
+A free relayer for a fully wallet free producer flow is built
+in v0.6, in `relayer/`, and is not deployed yet. See
+`docs/RELAYER.md`.
+
+## v0.6 relayer, wallet free producer flow, verification not lowered
+
+v0.6 adds the relayer and changes no contract. The live
+contract stays v0.4. The relayer pays Amoy test gas so a
+producer can register with no wallet and no gas, and a
+concealed use is recorded on chain, so any other shopper sees
+Already used. Endpoints: `POST /register-maker`,
+`/submit-verification`, `/claim-prefix`, `/dispute-prefix`,
+`/register-batch`, `/record-scan`, `/use-concealed`.
+
+Verification is not lowered. The wallet free path is
+convenience only. The relayer checks `makerVerificationLevel`
+before a Live batch: level 2 or 3, Verified or Certified, is
+required, and the company prefix must be owned by that maker
+on chain, checked with `getPrefixOwner`. A batch from an
+Unverified or Pending maker is rejected for Live use. Test
+mode exists to try the flow, but a test batch is marked test
+only and its products show Amber, never Green. A duplicate
+prefix claim is rejected, and a dispute filed through the
+relayer is resolved by the owner only, with an upheld dispute
+deactivating the squatter maker and their products. A scammer
+who registers first with a real company name gets an
+Unverified maker account and nothing more, no Live batch, no
+Green, no prefix, until a human reviewer checks business
+registration, GS1 certificate, and domain. The relayer never
+verifies a maker itself.
+
+The relayer creates one custodial test wallet per producer,
+held server side only. That wallet registers as the maker,
+signs its own birth records, and sends its own batch
+transactions, funded with test POL from the relayer wallet.
+The relayer cannot sign as a producer with its own wallet,
+because the contract requires signer equals maker, and using
+the relayer wallet as the maker would launder its Verified
+status onto every producer. `RELAYER_URL` is empty in
+`producer.html` and `scan.html` until the relayer is deployed
+free, so the wallet free path says it is not live yet. Full
+guide, endpoints, and security limits are in
+`docs/RELAYER.md`. The relayer wallet needs a fresh faucet
+claim before it can pay for a batch: the deployer wallet held
+0.0407 test POL after the v0.4 deploy.
+
+## v0.7 and v0.8 status, and the single source of truth
+
+v0.7 is the automatic verification check, built on branch
+`v0.7-auto-check`, not merged, not deployed. It checks GS1, UK
+Companies House, domain DNS TXT proof, and WIPO trademark for
+disputes, and falls back to Unverified with human review when a
+check cannot run. It changes no contract and no live behaviour
+until it is merged and wired into the producer flow and the
+relayer.
+
+v0.8 is in progress, on branch `v0.8-docs`. It fixes the docs so
+every file agrees on the current version, adds the cost table in
+`docs/COSTS.md`, the legal files `TERMS.md` and `PRIVACY.md`, the
+EPCIS 2.0 export in `core/epcis.js`, the CI workflow in
+`.github/workflows/test.yml`, and the single generated config
+described below. It changes no contract. The live site still
+serves v0.4: v0.5 and v0.6 were never published to GitHub Pages,
+so the site is behind local work. See `README.md`.
+
+Source of truth: `VERSION.json` holds the version, the contract
+address, the chain id, and the relayer URL. `config.js` is
+generated from it plus the compiled ABI in
+`build/ProductRegistry.json` by `node scripts/generate-config.mjs`.
+Do not edit the address in any one page on its own. The pages
+`producer.html`, `scan.html`, `verify.js`, `makers.html`, and
+`relayer/chain.mjs` still carry their own inline copies of the
+address and a minimal ABI, because those files belong to other
+workstreams and were not rewired in v0.8. `config.js` plus
+`VERSION.json` are the files to edit, and the inline copies are
+the files to keep in sync, until the pages are rewired to load
+`config.js` and read `window.TrueOriginConfig`. The full list is
+in the header of `scripts/generate-config.mjs`.
+
+## Scan place: coarse region only, never free text on chain
+
+`recordScan` and `addEvent` in the v0.4 contract take a free text
+string for the place. That is a hole, not a feature: free text on
+chain is public forever, and a shopper's exact place, a shop name,
+or a note about a person must never go there. The rule, until a
+contract change can enforce it, is that callers pass only the
+output of `coarsenScanPlace()` in `core/epcis.js`. "Paris, France"
+becomes "France", "Ilorin, Nigeria" becomes "Nigeria", and
+anything with no comma becomes "Unknown region". A scan place on
+chain is a coarse region, never a street, a shop, a free text
+note, or anything that identifies a person. Journey event
+locations in the off chain EPCIS export stay business level and
+coarse for the same reason. The relayer must apply the same rule
+before it calls `recordScan`. See also `PRIVACY.md`.
 
 ## What lives on chain, and what does not
 
@@ -246,7 +366,7 @@ stays with the current owner. Every step emits an event:
 A product registered by an Unverified maker is marked on chain
 with `productVerificationLevel`, so the level at registration is
 kept even if the maker is verified later. Every v0.3 function
-keeps its exact signature and return shape, so the live v0.3 site
+keeps its exact signature and return shape, so the live v0.4 site
 and its tests keep working against the v0.4 contract. The
 verification level is exposed by new functions, not by changing
 `makerInfo`.
@@ -291,7 +411,7 @@ Steps 1 to 4 of the original deploy plan are done: balance checked, `npm run dep
 
 ## Product data off chain, now and next
 
-For v0.3 the full birth record JSON lives with the producer. The
+In v0.4, as in v0.3, the full birth record JSON lives with the producer. The
 producer downloads it from the producer tool, keeps it, and shares
 it with a buyer, a lab, or a shop on request. Only its keccak256
 hash is stored on chain, in `productHash`, with the GTIN, serial,
@@ -464,28 +584,27 @@ signature made off chain verifies on chain.
    step is a manual message, not an on chain workflow.
 4. `recordScan` is permissionless and needs a gas payer, so the
    shopper scan flow still needs a relayer before scans are recorded
-   on chain. Reads give the live verdict now, and the on chain scan
-   count grows only when a signed caller records a scan.
+   on chain. From v0.6 the relayer exists, in `relayer/`, and
+   records scans and concealed uses on chain when `RELAYER_URL`
+   is set in the pages. It is built and tested but not deployed
+   yet, and its wallet needs a fresh faucet claim first. Reads
+   give the live verdict now, and the on chain scan count grows
+   only when the relayer records a scan.
 5. The concealed code flow is modelled on chain with a used flag,
-   but the producer tool does not yet print a concealed code inside
-   the pack. That is still a v0.2 follow on.
+   and from v0.5 the producer tool prints a concealed code per
+   unit, in the right place for the pack type, Box, Bottle cap,
+   or Label scratch, with its hash in the JSON download. From
+   v0.6 the relayer records a concealed use on chain when
+   `RELAYER_URL` is set, so another shopper sees Already used.
+   The relayer is built and tested but not deployed yet, so
+   until then the scan page records a concealed use on the
+   shopper device only. The hash is not stored on chain, and
+   the relayer store holds it.
 6. Journey events are stored on chain as text, which costs gas.
    For large volumes, events should move to an off chain EPCIS feed
    with only the event hash on chain.
 7. The public RPC is free and rate limited. A busy scan page should
    use a dedicated RPC key, or cache reads.
-
-## Known limits of v0.3
-
-1. `recordScan` is permissionless and needs a gas payer, so the
-   shopper scan flow still needs a relayer before scans are recorded
-   on chain. Reads give the live verdict now, and the on chain scan
-   count grows only when a signed caller records a scan.
-2. The concealed code flow is modelled on chain with a used flag,
-   but the producer tool does not yet print a concealed code inside
-   the pack. That is still a v0.2 follow on.
-3. Journey events are stored on chain as text, which costs gas.
-   For large volumes, events should move to an off chain EPCIS feed
-   with only the event hash on chain.
-4. The public RPC is free and rate limited. A busy scan page should
-   use a dedicated RPC key, or cache reads.
+8. Scan place is free text on chain in v0.4. Callers must pass only
+   a coarse region, see "Scan place: coarse region only" above.
+   The contract does not enforce it yet.
