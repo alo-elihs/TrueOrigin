@@ -6,6 +6,31 @@ Fake food, fake drugs, fake drinks, fake seeds and fake luxury goods are a globa
 
 TrueOrigin works worldwide, in every country. It uses GS1, the global system for product identity. A maker in any country can register a product and a shopper in any other country can scan it. There is no country limit. The demo honey starts in Nigeria and is sold in London. The demo olive oil starts in Morocco. A product from any other country would work the same way.
 
+## Version status, read this first
+
+v0.8 is in progress. The live contract is v0.4, at
+`0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9` on Polygon Amoy,
+chain id 80002. The live site serves v0.4. Local work is v0.6:
+v0.5 added pack types and the two step scan, v0.6 added the
+relayer, and neither was ever published to GitHub Pages, so the
+live site is behind local work. v0.7, the automatic verification
+check, lives on branch `v0.7-auto-check`, not merged. The single
+source of truth for the version, the contract address, the chain
+id, and the relayer URL is `VERSION.json`; the generated
+`config.js` carries the address plus the full ABI. See
+`docs/BLOCKCHAIN.md`.
+
+The contract is unaudited and testnet only. Do not deploy it to
+mainnet. Costs are measured in `docs/COSTS.md`: a 3 unit batch is
+about $0.031 on Polygon mainnet at 275 gwei and POL $0.061,
+dated 8 December 2026, all figures estimates. Terms of use are in
+`TERMS.md`, the privacy policy in `PRIVACY.md`. A scan place is a
+coarse region only, never free text on chain. The EPCIS 2.0 export
+is built, in `core/epcis.js`. Food is excluded from the EU Digital
+Product Passport under ESPR Regulation (EU) 2024/1781, Article
+1(2), so no DPP is mandated for food, and nothing here is DPP
+compliance.
+
 ## The idea in plain language
 
 A normal barcode cannot prove a product is real. Every bottle of the same drink shares the same barcode, so a faker can copy it.
@@ -15,7 +40,7 @@ TrueOrigin gives each unit a unique serial number at the factory, printed as a Q
 Each unit has two codes.
 
 1. The public QR on the outside shows origin, journey, batch, expiry, lab results and certificates.
-2. The concealed code inside the pack is hidden until the pack is opened. It can be used only once. The first time it is checked it is recorded on a public ledger. If anyone tries to use it again, the system flags it as already used.
+2. The concealed code is hidden until the pack is opened. It can be used only once. The first time it is checked it is recorded on a public ledger. If anyone tries to use it again, the system flags it as already used. Where it hides depends on the pack, v0.5: Box, inside the pack under a seal; Bottle cap, under the cap; Label scratch, on the label under a scratch layer.
 
 Any producer can register as a maker, and create a birth record. A maker signs the record with a digital key. Owner verified makers are shown as Verified, self registered makers are shown as Open. A lab signs its test result. A regulator can sign a certificate. The ledger proves the record was not changed after it was written. The signatures prove who vouched for it. The public scan log proves if the code has been seen before, where, and how many times.
 
@@ -52,6 +77,85 @@ Use these serials in the scan page. They are also in `data/examples.json`.
 5. `OLV2026B002` is an olive oil bottle that was deactivated after a recall. Expect Red. Demo only, not on chain.
 
 Full GS1 Digital Links also work. Try `https://id.gs1.org/01/09506000134352/21/HON2026A001`
+
+## v0.5 pack types and two step scan, zero cost
+
+v0.5 changes the producer and scan pages only, no new contract.
+The live contract stays v0.4 at
+`0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9` on Amoy.
+
+Pack types, chosen in the producer tool, step 4:
+
+1. Box, concealed code inside the pack, under a seal, as before.
+2. Bottle cap, concealed code under the cap, for water, soft
+   drinks and other single exposed products, only visible when
+   the bottle is opened.
+3. Label scratch, concealed code on the label, under a scratch
+   layer.
+
+Each unit gets its own concealed single use code, 8 characters,
+printed in the right place for the pack type, with plain factory
+line instructions on the label sheet, where to print the public
+QR and where to put the concealed code. The JSON download holds
+the pack type, the placement, and the concealed code hashes,
+never the codes in plain text on chain. The code itself is never
+stored on chain in v0.5, only its SHA 256 hash, bound to the
+serial, in the producer record.
+
+Consumer scan, two steps: Step 1, before you buy, point your
+phone at the public QR. One tap opens the camera when the
+browser supports a QR detector, with a manual entry fallback.
+No app, no account, no wallet, no sign in. The page shows, in
+plain language, product name, maker, verification level, batch,
+expiry, origin, and whether it is real, scanned before, or
+fake. Step 2, after you open, enter the concealed code from the
+place the pack type says, under the cap for bottles, inside the
+pack for boxes, under a scratch layer for labels. It is verified
+locally by hash, shows First use or Already used, and is recorded
+as used in local storage on that device only. On chain recording
+needs the relayer, built in v0.6, see below.
+
+Zero cost stack: GitHub Pages free hosting, no custom domain
+needed, Polygon Amoy testnet free, test POL free from the
+faucet, no paid service, no real money. Producer registration
+still needs a wallet and free test POL on Amoy unless the
+relayer is used, see v0.6 below.
+
+## v0.6 relayer, wallet free producer flow, verification not lowered
+
+v0.6 adds a free tier relayer in `relayer/`, and changes no
+contract. The live contract stays v0.4. The relayer pays Amoy
+test gas so a producer can register with no wallet and no gas,
+and a concealed use is recorded on chain, so any other shopper
+sees Already used. Endpoints: `POST /register-maker`,
+`/submit-verification`, `/claim-prefix`, `/dispute-prefix`,
+`/register-batch`, `/record-scan`, `/use-concealed`. The
+producer page has a Register without a wallet path, and the
+scan page sends concealed uses and scans to the relayer when
+`RELAYER_URL` is set. It is empty by default, so both pages
+say the relayer is not live yet until it is deployed free.
+Full guide, endpoints, and security limits are in
+`docs/RELAYER.md`. Tests: `node --test test/relayer.mjs`,
+15 tests with a mock chain that spends no gas.
+
+Verification is not lowered. The wallet free path is
+convenience only. The relayer checks `makerVerificationLevel`
+before a Live batch: level 2 or 3, Verified or Certified, is
+required, and the company prefix must be owned by that maker
+on chain. A batch from an Unverified or Pending maker is
+rejected for Live use. Test mode exists to try the flow, but
+a test batch is marked test only and its products show Amber,
+never Green. A duplicate prefix claim is rejected, and a
+dispute filed through the relayer is resolved by the owner
+only, with an upheld dispute deactivating the squatter maker
+and their products. A scammer who registers first with a real
+company name gets an Unverified maker account and nothing
+more, no Live batch, no Green, no prefix, until a human
+reviewer checks business registration, GS1 certificate, and
+domain. The relayer never verifies a maker itself. The relayer
+is not deployed yet, and its wallet needs a fresh faucet claim
+before it can pay for a batch: the deployer wallet held 0.0407
+test POL after the v0.4 deploy.
 
 ## v0.4 verified maker system, deployed live
 
@@ -92,7 +196,7 @@ The v0.4 contract is deployed on the Polygon Amoy testnet, chain id 80002. This 
 2. Maker and deployer is `0x359AB59569B50AA28346D5404CeeAfDF4B626c87`.
 3. Live test: an open maker registered on chain, then batch registered 3 units in one transaction, block 54908911, tx `0xc43fe1c8ca0e0b0cdd4058085fd2b64e3e345f0643d04ccaf55ac81046b2a15a`, serials TESTHONEJDRT3H3WFVT5G50C, TESTHONEA2CRS4WGZTC3LOOP, TESTHONE7AP81ME13HMXRDYN, all verified on chain.
 4. The scan page is Live by default. It reads the chain first, with free view calls, no wallet and no gas. It uses ethers.js from a CDN and the public RPC `https://polygon-amoy-bor-rpc.publicnode.com`, with `https://rpc-amoy.polygon.technology` as backup.
-5. For each serial the page first checks the wallet style checksum, then calls `isSerialUsed`, `getProduct`, `getEvents` and `verifyProduct` on chain. An unknown serial shows Not registered on TrueOrigin, Red. Test mode is demo data only, clearly marked, with a toggle. The scan page does not record scans on chain. That still needs a gas paying relayer.
+5. For each serial the page first checks the wallet style checksum, then calls `isSerialUsed`, `getProduct`, `getEvents` and `verifyProduct` on chain. An unknown serial shows Not registered on TrueOrigin, Red. Test mode is demo data only, clearly marked, with a toggle. The scan page records scans and concealed uses on chain through the relayer when `RELAYER_URL` is set, see v0.6 above and `docs/RELAYER.md`. Until the relayer is deployed, concealed uses are recorded on the shopper device only.
 6. The producer tool is live too. Connect a wallet, register as a maker with `registerMaker`, generate wallet style serials, sign each birth record, and register up to 20 units in one `registerBatch` transaction. The contract source is in `contracts/ProductRegistry.sol`, the ABI is in `build/ProductRegistry.json`, and the full chain doc is in `docs/BLOCKCHAIN.md`.
 
 ## How to run locally
