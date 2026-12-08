@@ -1,4 +1,9 @@
-# TrueOrigin on chain, v0.3 LIVE, Polygon Amoy
+# TrueOrigin on chain, v0.4 verified makers, Polygon Amoy
+
+v0.4 is deployed live on Amoy. The live
+contract is v0.4, at `0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9`.
+See "Live deployment, v0.4" below, and "v0.4 verified maker system"
+for what v0.4 changes.
 
 TrueOrigin v0.3 is LIVE, not demo. Any producer can register as a maker, register a real batch on chain, print QR labels, and any shopper can scan them live. The ledger is a smart contract on the Polygon Amoy testnet, so any shopper anywhere can read the same record, the same scan count, and the same signatures. This is still Amoy testnet, not mainnet, until Abass chooses mainnet.
 
@@ -105,17 +110,17 @@ HON2026A) and `OLV2026B001` (Cold Pressed Olive Oil 750ml, GTIN
 09506000134369, batch OLV2026B). It prints the transaction hash and
 the explorer link for each one.
 
-## Live deployment, v0.3
+## Live deployment, v0.4
 
-Deployed 8 December 2026. Source of truth for the address is
-`deployments/amoy.json`. The v0.2 contract is kept as the previous
+Deployed 8 December 2026, deploy tx `0x99e627fe22a8b95e2139ccfe6c83d7fba8eb96c7634ff3f44508d5719629efe5`, block 54910329, gas used 4,821,746. Deployed with maxFee 60 gwei and priority fee 25 gwei because the default fee made the deploy cost 0.432 POL, above the deployer balance of 0.3178 POL. Balance after deploy was 0.0407 POL. Source of truth for the address is
+`deployments/amoy.json`. The v0.3 contract is kept as the previous
 contract in that file, for reference. The scan page and the producer
-tool both point at the v0.3 contract.
+tool both point at the v0.4 contract.
 
 | Item | Value |
 | --- | --- |
-| Contract | `ProductRegistry` v0.3 at `0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5` |
-| Explorer | https://amoy.polygonscan.com/address/0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5 |
+| Contract | `ProductRegistry` v0.4 at `0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9` |
+| Explorer | https://amoy.polygonscan.com/address/0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9 |
 | Chain | Polygon Amoy, chain id 80002 |
 | Deployer and maker | `0x359AB59569B50AA28346D5404CeeAfDF4B626c87` |
 | Maker added | tx `0xcffa867caba0976d212c1e208df59d692a546763cd5ddae00b15da24b0af64f0` |
@@ -152,6 +157,117 @@ will be real money, so batch size and gas price matter there.
    JSON is what is stored on chain. Print the labels, stick one on
    each unit, and shoppers can scan them live at once.
 
+## v0.4 verified maker system, deployed live
+
+The hole v0.4 closes: in v0.3 any producer could self register as
+an open maker, so a scammer could register first with a real company
+name, a real GTIN, and a real looking product, then generate serials
+for fake jars. The chain proves who signed a record, not that the
+signer is the real company. Prefix uniqueness does not help if the
+scammer got there first. v0.4 fixes this with verification before
+trust, not after.
+
+### The four levels
+
+| Level | Name | What it means | What it allows |
+| --- | --- | --- | --- |
+| 0 | Unverified | Self registered, no evidence checked. | Test only. Products show Amber, never Green, in Live mode. |
+| 1 | Pending | Evidence submitted, waiting for human review. | Products show Amber, never Green. |
+| 2 | Verified | Business registration plus GS1 company prefix plus company domain checked by a human reviewer. | Products can show Green. |
+| 3 | Certified | Verified plus a lab attestation on file. | Green with a Certified badge. |
+
+The level is set on chain in `makerLevel`, and is read with
+`makerVerificationLevel(maker)` or `getMakerVerification(maker)`,
+which also returns the evidence hash, the verification date, the
+lab attestation hash, and whether the maker was deactivated.
+`getMakerProfile(maker)` returns the company prefix, domain, GS1
+company prefix, and business registration number. `getMakers()`
+lists every registered maker, and `makers.html` reads it with free
+view calls only, so anyone can see the public list.
+
+### Evidence required for each level
+
+- Level 1, Pending: the maker submits an evidence pack from
+  `producer.html`. The page asks for company legal name, business
+  registration number, GS1 company prefix, company domain, and a
+  company email from that domain. The maker attaches the business
+  certificate and the GS1 certificate. The files are hashed in the
+  browser with SHA 256, the pack is built as JSON, and only its
+  keccak256 hash goes on chain, through `requestVerification` or
+  `submitVerificationEvidence`. The files themselves never go on
+  chain, and never leave the maker's browser unless the maker
+  downloads the pack and sends it to a reviewer.
+- Level 2, Verified: a human reviewer checks the evidence pack,
+  the business registration, the GS1 certificate, and that the
+  email comes from the company domain. The owner then calls
+  `verifyMaker(maker)` on chain. `addMaker` still exists for the
+  owner, and marks the maker Verified at once.
+- Level 3, Certified: after a lab attests the product, the owner
+  calls `certifyMaker(maker, labAttestationHash)` with the hash of
+  the lab attestation. The scan page shows the Certified badge
+  and notes the lab attestation.
+
+### Prefix claim and dispute
+
+A company prefix is not first come, first served. To claim one, a
+maker calls `claimCompanyPrefix(companyPrefix, gs1Prefix,
+domainProofHash, gs1ProofHash)`, with hashes that prove control of
+the company domain and a GS1 certificate. The contract stores the
+prefix owner in `prefixOwner`, and rejects a second claim for the
+same prefix. `claimPrefix(companyPrefix, proofHash)` lets a real
+company file a claim against a squatter, with a hash of its
+trademark and GS1 proof. The owner resolves it with
+`disputePrefix(companyPrefix, upheld)`. If the dispute is upheld,
+the prefix moves to the claimant, the squatter maker is
+deactivated with `deactivateMaker`, and every product the squatter
+registered is deactivated too, so their scans show Red, Maker
+deactivated after a claim. If the dispute is rejected, the prefix
+stays with the current owner. Every step emits an event:
+`PrefixClaimed`, `PrefixClaimFiled`, `PrefixDisputeResolved`, and
+`MakerDeactivated`.
+
+### Scan verdict table by level
+
+| Case | Verdict |
+| --- | --- |
+| Bad checksum | Red, before any chain call. |
+| Unknown serial | Red, Not registered on TrueOrigin. |
+| Chain cannot be reached | Red, Chain could not be reached, not a verdict. |
+| Maker deactivated after a claim | Red, Maker deactivated after a claim. |
+| Product deactivated, or concealed code already used | Red. |
+| Signature mismatch, or hash mismatch | Red. |
+| First use, Verified maker | Green, Authentic, first use, with a Verified note. |
+| First use, Certified maker | Green, with a Certified badge and lab attestation note. |
+| First use, Pending maker | Amber, Pending verification. |
+| First use, Unverified maker | Amber, Unverified producer, check with the company directly, never a full Green. |
+| Scanned before on chain, Verified or Certified maker | Amber, Scanned before. |
+| Scanned before on chain, Unverified or Pending maker | Amber, with the Unverified or Pending warning. |
+
+A product registered by an Unverified maker is marked on chain
+with `productVerificationLevel`, so the level at registration is
+kept even if the maker is verified later. Every v0.3 function
+keeps its exact signature and return shape, so the live v0.3 site
+and its tests keep working against the v0.4 contract. The
+verification level is exposed by new functions, not by changing
+`makerInfo`.
+
+### Honest limit
+
+Verification is human at first. A determined scammer with fake
+papers could still pass a first check. That is why the public
+makers list exists, why shoppers can report a fake from the scan
+page, and why a proven fake leads to deactivation. The blockchain
+proves the record was not changed after it was written.
+Verification proves who made it in the first place.
+
+### Deploy step, v0.4, done 2026-12-08
+
+v0.4 is deployed live at `0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9`, deploy tx `0x99e627fe22a8b95e2139ccfe6c83d7fba8eb96c7634ff3f44508d5719629efe5`, block 54910329. The default gas price made the deploy cost 0.432 POL, above the deployer balance of 0.3178 POL, so it was deployed with maxFee 60 gwei and priority fee 25 gwei, the minimum tip the RPC accepts. Actual cost was about 0.277 POL. Balance after deploy was 0.0407 POL.
+
+The on chain verification test, `node scripts/register-verify-test.mjs`, is BLOCKED on test POL. It needs 0.4 test POL to fund two fresh makers with 0.2 each, and the deployer holds 0.0407 test POL. It was run and failed at the first funding step with insufficient funds, nothing was spent. Get more free test POL from the Polygon faucet first, then run the test.
+
+Steps 1 to 4 of the original deploy plan are done: balance checked, `npm run deploy` run, contract address updated in `verify.js`, `producer.html`, `scan.html`, and `makers.html`, tests rerun, then publish to GitHub Pages.
+
 ## How a shopper scans live
 
 1. Open `scan.html`, or scan a QR code with a phone camera. Live
@@ -162,10 +278,13 @@ will be real money, so batch size and gas price matter there.
 3. Green means the serial is registered on chain, the signature
    checks out, the hash matches when an off chain record is
    available, the concealed code is unused, and the scan count is
-   zero. Amber means it was scanned before on chain. Red means it
-   was not registered on TrueOrigin, or it was deactivated, or the
-   signature or hash does not match, or the concealed code was
-   already used.
+   zero, and, from v0.4, the maker is Verified or Certified. An
+   Unverified or Pending maker gives Amber, never Green, even when
+   the chain record itself checks out. A maker deactivated after a
+   claim gives Red, Maker deactivated after a claim. Amber means
+   it was scanned before on chain. Red means it was not registered
+   on TrueOrigin, or it was deactivated, or the signature or hash
+   does not match, or the concealed code was already used.
 4. Unknown serials show Not registered on TrueOrigin, Red, not
    demo data. If the chain cannot be reached, the page says so
    plainly, and does not pretend the product was checked.
@@ -314,15 +433,47 @@ signature made off chain verifies on chain.
    owner can deactivate a whole batch. A maker can register its own
    units, add its own journey events, and deactivate its own units.
    Open makers are shown as open, not verified, so a fake maker
-   cannot pretend to be verified.
+   cannot pretend to be verified. In v0.4 open makers are
+   Unverified, level 0, and their products show Amber, never Green,
+   in Live mode. Only the owner can verify, certify, or deactivate
+   a maker, or resolve a prefix dispute.
 3. A ledger cannot prove the first entry was true. It proves the
    entry was not changed after it was written, and it proves who
    signed it. Verified maker onboarding is still a human process,
-   outside this contract.
+   outside this contract, and in v0.4 it is checked before trust,
+   not after. A determined scammer with fake papers could still
+   pass a first check, so shoppers can report a fake, and a proven
+   fake leads to deactivation.
 4. Do not put a private key, a password, or personal data in a
    record. A birth record is public by design.
 5. Testnet state can be reset, and test POL has no value. Treat
    every Amoy record as a demo record.
+
+## Known limits of v0.4
+
+1. Verification is human at first, and a determined scammer with
+   fake papers could still pass a first check. The scan page, the
+   public makers list, and the report a fake form are the safety
+   net, not the proof.
+2. The v0.4 contract is bigger than the v0.3 one, and is compiled
+   with the optimizer at runs 1 and viaIR, which brings it under
+   the contract size limit at 21,971 bytes. It is still not
+   audited, and is Amoy testnet only.
+3. The evidence pack lives with the maker until a reviewer asks
+   for it. There is no shared evidence store yet, so the review
+   step is a manual message, not an on chain workflow.
+4. `recordScan` is permissionless and needs a gas payer, so the
+   shopper scan flow still needs a relayer before scans are recorded
+   on chain. Reads give the live verdict now, and the on chain scan
+   count grows only when a signed caller records a scan.
+5. The concealed code flow is modelled on chain with a used flag,
+   but the producer tool does not yet print a concealed code inside
+   the pack. That is still a v0.2 follow on.
+6. Journey events are stored on chain as text, which costs gas.
+   For large volumes, events should move to an off chain EPCIS feed
+   with only the event hash on chain.
+7. The public RPC is free and rate limited. A busy scan page should
+   use a dedicated RPC key, or cache reads.
 
 ## Known limits of v0.3
 
