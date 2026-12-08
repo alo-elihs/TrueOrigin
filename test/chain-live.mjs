@@ -1,4 +1,4 @@
-// Live v0.3 read test for TrueOrigin on Polygon Amoy.
+// Live v0.4 read test for TrueOrigin on Polygon Amoy.
 // Reads only. No wallet, no private key, no gas.
 // Run: node --test test/chain-live.mjs
 // Uses deployments/amoy.json and deployments/live-test.json.
@@ -38,56 +38,33 @@ async function connect() {
   return null;
 }
 
-test("v0.3 contract is live and the open maker is registered as open, not verified", async () => {
+test("v0.4 contract is live and the deployer is registered as a verified maker", async () => {
   const connected = await connect();
   if (!connected) return;
   const contract = new ethers.Contract(CONTRACT, artifact.abi, connected.provider);
-  const info = await contract.makerInfo(liveTest.maker);
-  assert.equal(info[0], true, "live maker is approved");
-  assert.equal(info[1], false, "live maker is not verified");
-  assert.equal(info[2], true, "live maker is open");
-  assert.equal(info[3], "TrueOrigin Live Maker");
-  assert.equal(await contract.isMaker(liveTest.maker), true);
-  assert.equal(await contract.isVerifiedMaker(liveTest.maker), false);
+  const info = await contract.makerInfo(deployment.deployer);
+  assert.equal(info[0], true, "deployer is approved");
+  assert.equal(info[1], true, "deployer is verified via addMaker");
+  assert.equal(info[2], false, "deployer is not an open maker");
+  assert.equal(await contract.isMaker(deployment.deployer), true);
+  assert.equal(await contract.isVerifiedMaker(deployment.deployer), true);
+  assert.equal(Number(await contract.makerVerificationLevel(deployment.deployer)), 2, "deployer level is 2 Verified");
 });
 
-test("v0.3 live batch serials verify on chain", async () => {
+test("v0.3 live batch serials are not on the v0.4 contract", async () => {
   const connected = await connect();
   if (!connected) return;
   const contract = new ethers.Contract(CONTRACT, artifact.abi, connected.provider);
-  const product = {
-    name: liveTest.product,
-    maker: liveTest.makerName,
-    makerLocation: "Test, Amoy",
-    gtin: liveTest.gtin,
-    batch: liveTest.batch,
-    produced: "8 Dec 2026",
-    expiry: "8 Dec 2027",
-    labResult: "Passed. Live Amoy test registration, v0.3.",
-    certificates: [],
-  };
   for (const serial of liveTest.serials) {
-    const expectedHash = ethers.keccak256(
-      ethers.toUtf8Bytes(canonicalBirthJson(product, serial))
-    );
     const used = await contract.isSerialUsed(liveTest.gtin, serial);
-    assert.equal(used[0], true, `${serial} must exist on chain`);
-    assert.equal(used[1], 0n, `${serial} scan count starts at 0`);
-    const onChain = await contract.getProduct(liveTest.gtin, serial);
-    assert.equal(onChain.productHash, expectedHash, `${serial} hash must match`);
-    assert.equal(onChain.maker.toLowerCase(), liveTest.maker.toLowerCase());
-    assert.equal(onChain.deactivated, false);
-    const verdict = await contract.verifyProduct(liveTest.gtin, serial, expectedHash);
-    assert.equal(verdict[0], true, "verifyProduct exists");
-    assert.equal(verdict[1], true, "verifyProduct hashMatches");
-    assert.equal(verdict[3], true, "verifyProduct signatureOk");
+    assert.equal(used[0], false, `${serial} was registered on v0.3, not on v0.4`);
   }
 });
 
-test("v0.2 demo serials are not on the v0.3 contract", async () => {
+test("v0.2 demo serials are not on the v0.4 contract", async () => {
   const connected = await connect();
   if (!connected) return;
   const contract = new ethers.Contract(CONTRACT, artifact.abi, connected.provider);
   const used = await contract.isSerialUsed("09506000134352", "HON2026A001");
-  assert.equal(used[0], false, "HON2026A001 was registered on v0.2, not on v0.3");
+  assert.equal(used[0], false, "HON2026A001 was registered on v0.2, not on v0.4");
 });
