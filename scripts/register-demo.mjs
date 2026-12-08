@@ -1,18 +1,23 @@
 // Register the two demo products on the deployed Amoy contract.
 // Run after deploy: npm run register-demo
-// Reads data/examples.json, builds the canonical birth record for the
-// first serial of each product, hashes it, signs the birth message
-// with the maker wallet, and calls registerProduct on chain.
-// Skips a serial that is already registered.
+// Reads data/examples.json, generates a fresh wallet serial for the
+// first unit of each product, builds the canonical birth record,
+// hashes it, signs the birth message with the maker wallet, and
+// calls registerProduct on chain. Skips a serial that is already
+// registered.
+// v0.8: the contract only accepts 24 character wallet serials with
+// a valid checksum, checked on chain. The legacy demo serials in
+// data/examples.json (HON2026A001, OLV2026B001) stay readable on
+// the old contracts that hold them, but they cannot be newly
+// registered here, so this script generates wallet serials instead.
+// The off chain registration flow must check the serial checksum
+// first. A wallet style serial with a bad checksum is rejected here,
+// before any transaction is sent.
 import { readFileSync } from "node:fs";
 import { ethers } from "ethers";
 import "../core/identity.js";
 import { canonicalBirthJson } from "./canonical.mjs";
 
-// The off chain registration flow must check the serial checksum
-// first. A wallet style serial with a bad checksum is rejected here,
-// before any transaction is sent. A legacy serial has no checksum
-// and verifies by ledger lookup only.
 const Identity = globalThis.TrueOriginIdentity;
 
 const AMOY_CHAIN_ID = 80002n;
@@ -58,14 +63,14 @@ const examples = JSON.parse(
 );
 
 for (const product of examples.products) {
-  const serial = product.serials[0].serial;
+  // v0.8: fresh wallet serial per demo product. The product prefix
+  // is tied to the GTIN, so the demo keeps its two products distinct.
+  const productPrefix = product.gtin === "09506000134352" ? "HONE" : product.gtin === "09506000134369" ? "OLIV" : "PROD";
+  const serial = await Identity.generateWalletSerial("DEMO", productPrefix);
   const parsed = await Identity.parseSerial(serial);
   if (parsed.format === "wallet" && !parsed.checksumValid) {
     console.error(`${serial} has a bad checksum, refusing to register it.`);
     process.exit(1);
-  }
-  if (parsed.format === "legacy") {
-    console.log(`${serial} is a legacy serial, no checksum, it verifies by ledger lookup only.`);
   }
   const exists = await contract.productExists(
     await contract.productKey(product.gtin, serial)
