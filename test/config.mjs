@@ -31,8 +31,8 @@ test("VERSION.json is the source of truth: contract, chain, relayer URL", () => 
   assert.equal(version.directoryContract, "0x18AAC3dD7f1b4703042AEE002660dFE989ccfA34");
   assert.equal(version.version, "0.9.3");
   assert.equal(version.relayerUrl, "https://trueorigin-relayer.trueorigin.workers.dev");
-  assert.equal(version.relayerStatus, "deployed live on Cloudflare Workers, v0.9.1");
-  assert.equal(version.liveSiteVersion, "0.9.1");
+  assert.equal(version.relayerStatus, "deployed live on Cloudflare Workers, v0.9.3");
+  assert.equal(version.liveSiteVersion, "0.9.3");
   assert.equal(version.auditStatus, "self-audited");
 });
 

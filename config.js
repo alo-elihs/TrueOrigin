@@ -7,7 +7,7 @@
 // scripts/generate-config.mjs for the copies still to rewire.
 window.TrueOriginConfig = {
   "version": "0.9.3",
-  "versionStatus": "local only, unreleased",
+  "versionStatus": "live",
   "contractVersion": "0.9.2 pending deploy",
   "contractName": "ProductRegistry",
   "contract": "0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7",
@@ -22,9 +22,9 @@ window.TrueOriginConfig = {
     "https://rpc-amoy.polygon.technology"
   ],
   "relayerUrl": "https://trueorigin-relayer.trueorigin.workers.dev",
-  "relayerStatus": "deployed live on Cloudflare Workers, v0.9.1",
+  "relayerStatus": "deployed live on Cloudflare Workers, v0.9.3",
   "auditStatus": "self-audited",
-  "liveSiteVersion": "0.9.1",
+  "liveSiteVersion": "0.9.3",
   "abi": [
     {
       "inputs": [],
