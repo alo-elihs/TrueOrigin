@@ -24,3 +24,5 @@ build/
 # Secrets. Never commit a real .env file.
 .env
 .env.local
+relayer/data.json
+.env.wallets2
