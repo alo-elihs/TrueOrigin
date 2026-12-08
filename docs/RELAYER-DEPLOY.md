@@ -47,6 +47,10 @@ compatibility_date = "2026-12-08"
 [vars]
 AMOY_RPC_URL = "https://polygon-amoy-bor-rpc.publicnode.com"
 CONTRACT_ADDRESS = "0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7"
+# Optional extra list only, v0.8.1. Empty refuses nothing.
+# A domain is approved automatically when its maker is
+# Verified or Certified, the domain matches the maker
+# profile, and the automatic checks do not fail.
 RELAYER_APPROVED_DOMAINS = ""
 RELAYER_ALLOWED_ORIGINS = "https://alo-elihs.github.io,http://localhost:8787"
 RELAYER_DAILY_SPEND_CAP_POL = "1.0"
@@ -55,7 +59,7 @@ binding = "RELAYER_KV"
 id = "<your KV namespace id>"
 ```
 
-Leave `RELAYER_APPROVED_DOMAINS` empty for now. An empty allowlist refuses every batch, which is the safe default. Add a producer domain only after a human has checked that producer, then deploy again.
+Leave `RELAYER_APPROVED_DOMAINS` empty. An empty list refuses nothing, v0.8.1. A producer domain is approved automatically when its maker is Verified or Certified on chain, the domain matches the maker profile domain on chain, and the automatic checks do not fail. Do not add a domain here and do not redeploy per producer.
 
 ## Step 5. Set the four secrets
 
@@ -97,7 +101,7 @@ Open the Worker URL in a browser, or run:
 curl https://trueorigin-relayer.<your name>.workers.dev
 ```
 
-A healthy Worker returns JSON with service `trueorigin-relayer`, version `0.8.0`, chain id `80002`, the contract address `0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7`, `spendTodayPol` of `0.0`, and `dailySpendCapPol` of `1.0` on a fresh deploy.
+A healthy Worker returns JSON with service `trueorigin-relayer`, version `0.8.0`, chain id `80002`, the contract address `0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7`, `approvedDomains` of `"automatic"`, `spendTodayPol` of `0.0`, and `dailySpendCapPol` of `1.0` on a fresh deploy.
 
 ## Step 8. Point the site at the Worker
 
