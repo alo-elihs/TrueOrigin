@@ -105,6 +105,10 @@ export async function startRelayerServer(options) {
     // The operator key is any strong random string the operator
     // invents, used only for the review queue and lab registry.
     companiesHouseKey: env.COMPANIES_HOUSE_KEY || undefined,
+    // v0.9.1: free OpenCorporates token, server side only.
+    // Without it the OpenCorporates path is manual, never a
+    // pass. A free token is at opencorporates.com/api_accounts/new.
+    openCorporatesToken: env.OPENCORPORATES_API_TOKEN || undefined,
     operatorKey: env.RELAYER_OPERATOR_KEY || undefined,
   });
 
