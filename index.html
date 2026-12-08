@@ -76,15 +76,14 @@ input,select{width:100%;box-sizing:border-box;padding:12px;border:1px solid #9aa
 <h2 style="margin-top:0">Check a product now</h2>
 <p>Paste a serial or a GS1 Digital Link, or tap a demo below. No app, no account, no wallet.</p>
 <form action="scan.html" method="get">
-<input name="code" placeholder="Try HON2026A001" aria-label="Serial or GS1 Digital Link">
+<input name="code" placeholder="Try TSTEHONEPVB06A96IBR31JMN" aria-label="Serial or GS1 Digital Link">
 <p><button class="btn" type="submit">Check this code</button></p>
 </form>
+<p><strong>A real serial looks like this:</strong></p>
+<p class="mono" style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:16px;word-break:break-all">TSTEHONEPVB06A96IBR31JMN</p>
+<p>24 characters, no spaces. <strong>TSTE</strong> is the company prefix, <strong>HONE</strong> is the product prefix, <strong>PVB06A96IBR3</strong> is the random part, 12 letters and numbers, and <strong>1JMN</strong> is the checksum. This exact serial is registered on the live v0.8 contract on Polygon Amoy, batch TSTE2026A, GTIN 09506000134352, registered by the relayer test batch, block 54929744. Tap it to scan it live.</p>
 <div class="demoGrid">
-<button class="demoBtn" onclick="location.href='scan.html?code=HON2026A001'"><strong>HON2026A001, honey, never scanned</strong><span class="small">Demo only. Expect Green in Test mode.</span></button>
-<button class="demoBtn" onclick="location.href='scan.html?code=HON2026A002'"><strong>HON2026A002, honey, scanned before</strong><span class="small">Demo only. Expect Amber, with earlier scans shown.</span></button>
-<button class="demoBtn" onclick="location.href='scan.html?code=HON2026A003'"><strong>HON2026A003, honey, concealed code used</strong><span class="small">Demo only. Expect Red, already used.</span></button>
-<button class="demoBtn" onclick="location.href='scan.html?code=OLV2026B001'"><strong>OLV2026B001, olive oil, never scanned</strong><span class="small">Demo only. Expect Green in Test mode.</span></button>
-<button class="demoBtn" onclick="location.href='scan.html?code=OLV2026B002'"><strong>OLV2026B002, olive oil, deactivated</strong><span class="small">Demo only. Expect Red, recall.</span></button>
+<button class="demoBtn" onclick="location.href='scan.html?code=TSTEHONEPVB06A96IBR31JMN'"><strong>TSTEHONEPVB06A96IBR31JMN, real serial, registered on chain</strong><span class="small">Real, not a demo. Expect Amber in Live mode, test only, maker unverified, never scanned yet.</span></button>
 </div>
 <p class="small">Or open your camera on the <a href="scan.html">scan page</a> and point it at a real QR code. It works on iPhone Safari too.</p>
 </div>
