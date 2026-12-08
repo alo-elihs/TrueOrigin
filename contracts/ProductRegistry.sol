@@ -279,6 +279,7 @@ contract ProductRegistry {
     event PrefixClaimFiled(string companyPrefix, address indexed claimant, bytes32 proofHash);
     event PrefixDisputeResolved(string companyPrefix, address indexed rightfulMaker, address indexed squatter, bool upheld);
     event MakerDeactivated(address indexed maker, address indexed deactivatedBy, string reason);
+    event MakerReactivated(address indexed maker, address indexed reactivatedBy, string reason);
     event BatchRegistered(address indexed maker, string batch, uint256 count);
     event ProductRegistered(
         bytes32 indexed productKey,
@@ -724,6 +725,27 @@ contract ProductRegistry {
         emit MakerDeactivated(maker, msg.sender, reason);
     }
 
+    /// @notice v0.8-verify: reinstate a deactivated maker, owner only,
+    ///         after a successful appeal. This is the reinstatement
+    ///         path the review queue uses: a deactivated maker is
+    ///         restored to Pending, level 1, so the owner can call
+    ///         verifyMaker again after re-checking the evidence. The
+    ///         maker keeps its evidence hash, but a prefix taken away
+    ///         by an upheld dispute is NOT restored here: the maker
+    ///         must claim a prefix again, and the dispute winner
+    ///         keeps theirs. A maker that was never deactivated
+    ///         cannot be reinstated, and a reinstated maker is
+    ///         Unverified until verifyMaker runs again, so its
+    ///         products stay Amber, never Green, until then.
+    function reactivateMaker(address maker, string memory reason) external onlyOwner {
+        if (!(makerDeactivated[maker])) revert InvalidState();
+        makerDeactivated[maker] = false;
+        isMaker[maker] = true;
+        isVerifiedMaker[maker] = false;
+        makerLevel[maker] = LEVEL_PENDING;
+        emit MakerReactivated(maker, msg.sender, reason);
+    }
+
     function _deactivateMakerInternal(address maker) internal {
         makerDeactivated[maker] = true;
         isMaker[maker] = false;
@@ -737,9 +759,9 @@ contract ProductRegistry {
     ///         verified. Verified makers are shown as verified on the
     ///         scan page.
     function verifyMaker(address maker) external onlyOwner {
+        if (makerDeactivated[maker]) revert MakerIsDeactivated();
         if (!(isMaker[maker])) revert NotFound();
         if (isVerifiedMaker[maker]) revert InvalidState();
-        if (makerDeactivated[maker]) revert MakerIsDeactivated();
         if (!(makerLevel[maker] == LEVEL_PENDING)) revert InvalidState();
         if (!(verificationEvidenceHash[maker] != bytes32(0))) revert InvalidState();
         isVerifiedMaker[maker] = true;
