@@ -17,7 +17,7 @@ Each unit has two codes.
 1. The public QR on the outside shows origin, journey, batch, expiry, lab results and certificates.
 2. The concealed code inside the pack is hidden until the pack is opened. It can be used only once. The first time it is checked it is recorded on a public ledger. If anyone tries to use it again, the system flags it as already used.
 
-Only verified makers can create a birth record. A maker signs the record with a digital key. A lab signs its test result. A regulator can sign a certificate. The ledger proves the record was not changed after it was written. The signatures prove who vouched for it. The public scan log proves if the code has been seen before, where, and how many times.
+Any producer can register as a maker, and create a birth record. A maker signs the record with a digital key. Owner verified makers are shown as Verified, self registered makers are shown as Open. A lab signs its test result. A regulator can sign a certificate. The ledger proves the record was not changed after it was written. The signatures prove who vouched for it. The public scan log proves if the code has been seen before, where, and how many times.
 
 Anyone can read it. Anyone can scan it free, with no app, no account, no token and no wallet. Anyone can build on it, because the code is open source and the data uses open standards.
 
@@ -25,7 +25,7 @@ Anyone can read it. Anyone can scan it free, with no app, no account, no token a
 
 1. `index.html` is the landing page and the start of the demo.
 2. `scan.html` is the scan page. Paste a GS1 Digital Link or a serial and see the verdict in one screen.
-3. `producer.html` is the producer tool. Register a batch and print QR labels with only a phone and a printer.
+3. `producer.html` is the producer tool, live. Connect a wallet, register as a maker, register a real batch on chain, and print QR labels.
 4. `verify.js`, `core/identity.js` and `core/ledger.js` are the core logic. Identity parsing, serial generation, hashing, and a simple hash chained demo ledger in local storage.
 5. `data/examples.json` holds two sample products, honey and olive oil, with full birth records, journey events, and sample serials that work in the demo.
 6. `docs/ARCHITECTURE.md` explains how the system works.
@@ -45,24 +45,24 @@ Anyone can read it. Anyone can scan it free, with no app, no account, no token a
 
 Use these serials in the scan page. They are also in `data/examples.json`.
 
-1. `HON2026A001` is a honey jar that has never been scanned. Expect Green. Registered on chain, Polygon Amoy.
+1. `HON2026A001` is a honey jar that has never been scanned. Expect Green in Test mode. It was registered on the v0.2 contract, not on the v0.3 contract, so Live mode shows Not registered. Use a v0.3 live serial from the producer tool to see a live Green.
 2. `HON2026A002` is a honey jar that has been scanned before in Paris and London. Scan it again and expect Amber, with the earlier scans shown. Demo only, not on chain.
 3. `HON2026A003` is a honey jar whose concealed code was already used in New York. Expect Red. Demo only, not on chain.
-4. `OLV2026B001` is an olive oil bottle that has never been scanned. Expect Green. Registered on chain, Polygon Amoy.
+4. `OLV2026B001` is an olive oil bottle that has never been scanned. Expect Green in Test mode. It was registered on the v0.2 contract, not on the v0.3 contract, so Live mode shows Not registered.
 5. `OLV2026B002` is an olive oil bottle that was deactivated after a recall. Expect Red. Demo only, not on chain.
 
 Full GS1 Digital Links also work. Try `https://id.gs1.org/01/09506000134352/21/HON2026A001`
 
-## Live on Polygon Amoy
+## Live on Polygon Amoy, v0.3
 
-The v0.2 contract is deployed on the Polygon Amoy testnet, chain id 80002.
+The v0.3 contract is deployed on the Polygon Amoy testnet, chain id 80002. This is live, not demo: producers register real batches on chain, and shoppers scan them live.
 
-1. Contract `ProductRegistry` at `0xA1DA8f0690d9E0596cE5558d8479592BADf3c361`, explorer `https://amoy.polygonscan.com/address/0xA1DA8f0690d9E0596cE5558d8479592BADf3c361`.
+1. Contract `ProductRegistry` v0.3 at `0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5`, explorer `https://amoy.polygonscan.com/address/0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5`. Previous v0.2 contract was `0xA1DA8f0690d9E0596cE5558d8479592BADf3c361`.
 2. Maker and deployer is `0x359AB59569B50AA28346D5404CeeAfDF4B626c87`.
-3. `HON2026A001` is registered in block 54907744, `OLV2026B001` in block 54907749, both with real maker signatures.
-4. The scan page reads the chain first, with free view calls, no wallet and no gas. It uses ethers.js from a CDN and the public RPC `https://polygon-amoy-bor-rpc.publicnode.com`, with `https://rpc-amoy.polygon.technology` as backup.
-5. For each serial the page first checks the wallet style checksum, then calls `isSerialUsed`, `getProduct`, `getEvents` and `verifyProduct` on chain. If the serial is not on chain, or the chain cannot be reached, the page falls back to the local demo data and says so plainly. The scan page does not record scans on chain. That still needs a gas paying relayer.
-6. The contract source is in `contracts/ProductRegistry.sol`, the ABI is in `build/ProductRegistry.json`, and the full chain doc is in `docs/BLOCKCHAIN.md`.
+3. Live test: an open maker registered on chain, then batch registered 3 units in one transaction, block 54908911, tx `0xc43fe1c8ca0e0b0cdd4058085fd2b64e3e345f0643d04ccaf55ac81046b2a15a`, serials TESTHONEJDRT3H3WFVT5G50C, TESTHONEA2CRS4WGZTC3LOOP, TESTHONE7AP81ME13HMXRDYN, all verified on chain.
+4. The scan page is Live by default. It reads the chain first, with free view calls, no wallet and no gas. It uses ethers.js from a CDN and the public RPC `https://polygon-amoy-bor-rpc.publicnode.com`, with `https://rpc-amoy.polygon.technology` as backup.
+5. For each serial the page first checks the wallet style checksum, then calls `isSerialUsed`, `getProduct`, `getEvents` and `verifyProduct` on chain. An unknown serial shows Not registered on TrueOrigin, Red. Test mode is demo data only, clearly marked, with a toggle. The scan page does not record scans on chain. That still needs a gas paying relayer.
+6. The producer tool is live too. Connect a wallet, register as a maker with `registerMaker`, generate wallet style serials, sign each birth record, and register up to 20 units in one `registerBatch` transaction. The contract source is in `contracts/ProductRegistry.sol`, the ABI is in `build/ProductRegistry.json`, and the full chain doc is in `docs/BLOCKCHAIN.md`.
 
 ## How to run locally
 
