@@ -28,3 +28,15 @@ the CDN is down, or the file changes, the scan page stops working
 or runs code nobody reviewed. Vendored files are reviewed once,
 hashed, and served with the site from GitHub Pages. The cost is
 about 800 KB of static files, which GitHub Pages serves free.
+
+## CDN fallback, only when a vendored file is missing
+
+The pages load the vendored files first. If a vendored file
+fails to load, for example before it is uploaded, the page loads
+the same file from the CDN instead, with the same SRI hash, so
+the page keeps working. The fallback files are byte identical
+to the vendored files, which is why the hashes match. The
+fallback is in a small inline script, `window.__trueoriginFallback`,
+on `scan.html`, `producer.html`, and `makers.html`. It covers
+ethers and jsQR. The qrcode bundle has no CDN build, so it has
+no fallback, but it is small enough to publish directly.
