@@ -17,7 +17,7 @@ who signed it.
 ## Testnet only, unaudited, no warranty
 
 The live contract, `ProductRegistry` v0.4 at
-`0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9`, runs on the Polygon
+`0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7`, runs on the Polygon
 Amoy testnet only, chain id 80002. It is not audited. It is not
 deployed to mainnet. Do not use it with real money, real products,
 or real safety claims until it has been reviewed and Abass approves
