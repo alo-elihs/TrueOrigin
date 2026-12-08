@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrueOrigin review queue</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 900px; margin: 0 auto; padding: 16px; line-height: 1.5; }
+  h1 { font-size: 1.5em; } h2 { font-size: 1.2em; margin-top: 2em; }
+  .mono { font-family: ui-monospace, monospace; word-break: break-all; }
+  .card { border: 1px solid #888; border-radius: 8px; padding: 12px; margin: 12px 0; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 0.85em; }
+  .open { background: #fff3cd; } .approved { background: #d4edda; } .rejected { background: #f8d7da; } .reinstated { background: #cce5ff; }
+  .pass { color: #146c2e; } .fail { color: #a00; } .manual { color: #8a6d00; }
+  input, button { font-size: 1em; padding: 8px; margin: 4px 0; }
+  input[type="text"], input[type="password"] { width: 100%; box-sizing: border-box; }
+  button { cursor: pointer; }
+  .note { color: #555; font-size: 0.9em; }
+  a { color: #0645ad; }
+</style>
+</head>
+<body>
+<h1>TrueOrigin review queue</h1>
+<p>Pending makers, failed checks, and deactivated makers waiting for
+a decision. Operator only. The operator key is typed here and never
+saved. Decisions are recorded in the queue first, then the owner
+makes the on chain call, verifyMaker, unverifyMaker, deactivateMaker,
+or reactivateMaker, from the owner wallet. The relayer never verifies
+a maker itself. See <a href="docs/REVIEW.md">docs/REVIEW.md</a> for
+who reviews, how long it takes, and how to appeal.</p>
+
+<p class="note">The review queue is not live yet: the relayer is built
+but not deployed, so RELAYER_URL below is empty until the relayer
+deploys. Until then, reviews happen by hand, by email, and the owner
+calls verifyMaker from the owner wallet.</p>
+
+<h2>Connect</h2>
+<label>Relayer URL<br>
+<input type="text" id="relayerUrl" placeholder="https://trueorigin-relayer.example.workers.dev"></label>
+<label>Operator key<br>
+<input type="password" id="operatorKey" placeholder="RELAYER_OPERATOR_KEY, never saved"></label>
+<p><button onclick="loadQueue()">Load the review queue</button></p>
+<div id="status"></div>
+
+<h2>Queue</h2>
+<div id="queue"><p>No queue loaded yet.</p></div>
+
+<script>
+var RELAYER_URL = "";
+function escapeHtml(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+async function relayerPost(path, body) {
+  var url = RELAYER_URL || document.getElementById("relayerUrl").value.trim().replace(/\/+$/, "");
+  if (!url) throw new Error("Set the relayer URL first.");
+  RELAYER_URL = url;
+  var res = await fetch(url + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  var data = await res.json().catch(function () { return { ok: false, error: "bad-response" }; });
+  if (!res.ok || data.ok === false) throw new Error(data.detail || data.error || ("HTTP " + res.status));
+  return data;
+}
+function checkRow(c) {
+  var cls = c.result === "pass" ? "pass" : c.result === "fail" ? "fail" : "manual";
+  return '<span class="' + cls + '">' + escapeHtml(c.check) + ': ' + escapeHtml(c.result.toUpperCase()) + '</span> ' + escapeHtml(c.reason) +
+    (c.source ? ' <a href="' + escapeHtml(c.source) + '" target="_blank" rel="noopener">source</a>' : '') + '<br>';
+}
+async function loadQueue() {
+  var status = document.getElementById("status");
+  var queue = document.getElementById("queue");
+  var key = document.getElementById("operatorKey").value.trim();
+  if (!key) { status.innerHTML = "<p><strong>Enter the operator key first.</strong></p>"; return; }
+  status.innerHTML = "<p>Loading the review queue…</p>";
+  try {
+    var data = await relayerPost("/review-queue", { operatorKey: key });
+    status.innerHTML = "<p><strong>" + data.open + " open</strong> of " + data.total + " entries.</p>";
+    if (!data.entries.length) { queue.innerHTML = "<p>The queue is empty.</p>"; return; }
+    queue.innerHTML = data.entries.map(function (e) {
+      var html = '<div class="card"><p><span class="badge ' + escapeHtml(e.status) + '">' + escapeHtml(e.status.toUpperCase()) + '</span> <strong>' + escapeHtml(e.type) + '</strong> <span class="mono">' + escapeHtml(e.id) + '</span><br>' +
+        'Maker: <span class="mono">' + escapeHtml(e.makerAddress || "") + '</span><br>' +
+        'Email: ' + escapeHtml(e.email || "") + '<br>' +
+        (e.evidenceHash ? 'Evidence hash: <span class="mono">' + escapeHtml(e.evidenceHash) + '</span><br>' : '') +
+        (e.recommendation ? 'Recommendation: <strong>' + escapeHtml(e.recommendation) + '</strong><br>' : '') +
+        'Opened: ' + escapeHtml(e.createdAt || "") + (e.decidedAt ? '<br>Decided: ' + escapeHtml(e.decidedAt) + ' (' + escapeHtml(e.decision || "") + ')' : '') + '<br>' +
+        (e.note ? 'Note: ' + escapeHtml(e.note) + '<br>' : '');
+      if (e.checks && e.checks.length) html += '<p>' + e.checks.map(checkRow).join("") + '</p>';
+      if (e.status === "open") {
+        html += '<p><button onclick="decide(\'' + escapeHtml(e.id) + '\', \'approve\')">Approve</button> ' +
+          '<button onclick="decide(\'' + escapeHtml(e.id) + '\', \'reject\')">Reject</button> ' +
+          '<button onclick="decide(\'' + escapeHtml(e.id) + '\', \'reinstate\')">Reinstate</button> ' +
+          '<input type="text" id="note-' + escapeHtml(e.id) + '" placeholder="Decision note, required for the record"></p>' +
+          '<p class="note">Approve means the owner then calls verifyMaker. Reinstate means the owner then calls reactivateMaker, then verifyMaker after re-checking the evidence. Reject means the owner calls unverifyMaker, or deactivateMaker for a proven fraud finding.</p>';
+      }
+      return html + '</div>';
+    }).join("");
+  } catch (e) {
+    status.innerHTML = "<p><strong>Could not load the queue.</strong> " + escapeHtml(e && e.message ? e.message : "Unknown error") + "</p>";
+  }
+}
+async function decide(id, decision) {
+  var status = document.getElementById("status");
+  var key = document.getElementById("operatorKey").value.trim();
+  var noteEl = document.getElementById("note-" + id);
+  var note = noteEl ? noteEl.value.trim() : "";
+  if (!note) { status.innerHTML = "<p><strong>Write a decision note first.</strong> Every decision needs a reason in the record.</p>"; return; }
+  status.innerHTML = "<p>Recording the decision…</p>";
+  try {
+    var data = await relayerPost("/review-decision", { operatorKey: key, id: id, decision: decision, note: note });
+    status.innerHTML = "<p><strong>Decision recorded: " + escapeHtml(decision) + ".</strong><br>On chain next step: " + escapeHtml(data.nextStep) + "</p>";
+    await loadQueue();
+  } catch (e) {
+    status.innerHTML = "<p><strong>Could not record the decision.</strong> " + escapeHtml(e && e.message ? e.message : "Unknown error") + "</p>";
+  }
+}
+</script>
+</body>
+</html>
