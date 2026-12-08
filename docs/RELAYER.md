@@ -10,7 +10,7 @@ recorded on chain, so any other shopper sees Already used.
 No contract change was needed for v0.6, and none for v0.8. The
 v0.4 contract already has `registerMaker`, `registerBatch`,
 `recordScan`, and the concealed used flag. The live contract
-is v0.8 at `0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7` on
+stays v0.4 at `0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9` on
 Polygon Amoy, chain id 80002.
 
 ## Verification is not lowered
@@ -126,9 +126,11 @@ alone can never squat a producer or register batches as them.
 What the signed challenge does not prove: it proves control
 of the bound wallet, not control of the email inbox. A first
 registration is still first come for an email, and the gates
-that stop a squatter from going Live are the domain allowlist,
-added only after a human check, and the human verification
-review before any Live batch. The one time email code path is
+that stop a squatter from going Live are the automatic domain
+check, which approves a domain only when its maker is Verified
+or Certified on chain, the domain matches the maker profile
+domain on chain, and the automatic checks do not fail, and
+the human verification review before any Live batch. The one time email code path is
 the alternative that proves inbox control instead: the relayer
 would email a single use code to the producer address, and the
 producer sends it back with the write. It is documented here
@@ -235,14 +237,14 @@ challenge return 401 or 403 with `error: auth-missing`,
 
 | Endpoint | What it does |
 | --- | --- |
-| `GET /` or `GET /health` | Service, version, chain id, contract, relayer wallet, approved domain count, `authRequired: true`, and spend today: `spendDay`, `spendTodayPol`, `dailySpendCapPol`, `dailySpendRemainingPol`. No key needed. |
-| `POST /register-maker` | `{ name, email, domain, companyPrefix, gs1Prefix, businessReg, authAddress, authSignature }`. Creates the custodial producer wallet and registers it as a maker. Returns `makerAddress`, `authAddress`, `txHash`, `explorerUrl`, `level: 0`. Rejects a bad email, a domain mismatch, and a domain not on the allowlist. Rejects a bind signature that is not from `authAddress` with 400 `auth-invalid-signature`. Idempotent: a second call for the same email returns the existing maker, and can bind a wallet to a producer that was created unbound. |
+| `GET /` or `GET /health` | Service, version, chain id, contract, relayer wallet, `approvedDomains: "automatic"`, `authRequired: true`, and spend today: `spendDay`, `spendTodayPol`, `dailySpendCapPol`, `dailySpendRemainingPol`. No key needed. |
+| `POST /register-maker` | `{ name, email, domain, companyPrefix, gs1Prefix, businessReg, authAddress, authSignature }`. Creates the custodial producer wallet and registers it as a maker. Returns `makerAddress`, `authAddress`, `txHash`, `explorerUrl`, `level: 0`. Rejects a bad email and a domain mismatch. Any company domain can register, v0.8.1, it starts Unverified, level 0, with no Live batch and no Green until it is verified. Rejects a bind signature that is not from `authAddress` with 400 `auth-invalid-signature`. Idempotent: a second call for the same email returns the existing maker, and can bind a wallet to a producer that was created unbound. |
 | `POST /auth-challenge` | `{ email }`. Returns `{ nonce, message, expiresAt, authAddress, ttlSeconds: 600 }`. Sign `message` with the bound wallet and send `{ auth: { nonce, signature } }` with the write. Unknown email is 404, unbound producer is 409. |
 | `POST /bind-auth` | `{ email, authAddress, authSignature }`, plus `{ auth }` for rotation. Binds a producer wallet to an unbound producer, or rotates it with a challenge signed by the old wallet. Returns `authAddress`, `alreadyBound`. |
 | `POST /submit-verification` | `{ email, evidenceHash, legalName, businessReg, gs1Prefix, domain, auth }`. Submits the evidence hash on chain from the producer wallet. Maker moves to Pending, level 1. Returns `txHash`, `level: 1`. |
 | `POST /claim-prefix` | `{ email, companyPrefix, gs1Prefix, auth }`. Claims the company prefix on chain from the producer wallet. Returns `txHash`, `owner`. Rejects a prefix owned by another maker with 409 `prefix-already-claimed`. |
 | `POST /dispute-prefix` | `{ email, companyPrefix, proofHash, auth }`. Files a dispute claim on chain from the producer wallet, with a hash of trademark and GS1 proof. Returns `txHash`. Resolution is owner only. |
-| `POST /register-batch` | `{ email, makerName, makerLocation, product, gtin, batch, produced, expiry, labResult, companyPrefix, productPrefix, packType, count, mode, domain, domainToken, labId, labSignature, auth }`, or `authAddress` plus `authSignature` instead of `auth` when the producer does not exist yet. `mode` is `live` by default, or `test`. Live needs level 2 or 3 and a prefix owned by this maker. Test allows level 0 or 1 and is marked `testOnly: true`. Live batches run the automatic verification checks, `runAllChecks` or the free TrueOrigin ID fallback when the producer has no GS1 prefix, before the batch is registered. A failed check rejects the batch with 403 `verification-check-failed` and opens a review queue entry. A manual check does not block an already Verified maker, but it is recorded in the review queue and returned in the response as `verification`. A lab attestation supplied with `labId` and `labSignature` is verified against the lab registry first, and a bad attestation rejects the batch with 403 `lab-attestation-invalid`. Test mode skips the automatic checks and says so in `verification: { ran: false }`. Returns `serials`, `concealedCodes`, `concealedCodeHashes`, `concealed`, `packType`, `placement`, `verdict` (`Green` only for a Live batch from a Verified or Certified maker with its own prefix, otherwise `Amber`), `txHash`, `blockNumber`, `explorerUrl`, `contract`, `makerAddress`, `makerLevel`, `verification`, and `record`. Expiry accepts unix seconds or a date string like "20 Nov 2028". Count is 1 to 20. |
+| `POST /register-batch` | `{ email, makerName, makerLocation, product, gtin, batch, produced, expiry, labResult, companyPrefix, productPrefix, packType, count, mode, domain, domainToken, labId, labSignature, auth }`, or `authAddress` plus `authSignature` instead of `auth` when the producer does not exist yet. `mode` is `live` by default, or `test`. Live needs level 2 or 3, a prefix owned by this maker, and a domain that matches the maker profile domain on chain, approved automatically, v0.8.1. There is no manual allowlist step and no redeploy per domain. Test allows level 0 or 1 and is marked `testOnly: true`. Live batches run the automatic verification checks, `runAllChecks` or the free TrueOrigin ID fallback when the producer has no GS1 prefix, before the batch is registered. A failed check rejects the batch with 403 `verification-check-failed` and opens a review queue entry. A manual check does not block an already Verified maker, but it is recorded in the review queue and returned in the response as `verification`. A lab attestation supplied with `labId` and `labSignature` is verified against the lab registry first, and a bad attestation rejects the batch with 403 `lab-attestation-invalid`. Test mode skips the automatic checks and says so in `verification: { ran: false }`. Returns `serials`, `concealedCodes`, `concealedCodeHashes`, `concealed`, `packType`, `placement`, `verdict` (`Green` only for a Live batch from a Verified or Certified maker with its own prefix, otherwise `Amber`), `txHash`, `blockNumber`, `explorerUrl`, `contract`, `makerAddress`, `makerLevel`, `verification`, and `record`. Expiry accepts unix seconds or a date string like "20 Nov 2028". Count is 1 to 20. |
 | `POST /record-scan` | `{ gtin, serial, place }`. Records one scan on chain from the relayer wallet. No auth, it is a shopper action. Rejects a bad checksum serial and an unknown serial. Returns `scanCount`, `txHash`. |
 | `POST /use-concealed` | `{ gtin, serial, code, place, packType }`. Checks the code against the stored hash when the relayer registered the batch, checks the on chain used flag, then records the first use on chain. No auth, it is a shopper action. A wrong code is 400 `concealed-mismatch`, a second use is 409 `already-used`, both before any gas is spent. Returns `status: first-use`, `hashVerified`, `scanCount`, `txHash`. |
 | `POST /review-queue` | v0.8-verify, operator only: `{ operatorKey }`. Lists the review queue, open first, with the maker address, email, evidence hash, automatic checks, and recommendation. Without `RELAYER_OPERATOR_KEY` set, 503 `operator-key-not-configured`. Wrong key, 401 `operator-auth-failed`. |
@@ -390,7 +392,11 @@ pages say the relayer is not live yet.
    [vars]
    AMOY_RPC_URL = "https://polygon-amoy-bor-rpc.publicnode.com"
    CONTRACT_ADDRESS = "0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7"
-   RELAYER_APPROVED_DOMAINS = "sunrisebee.example"
+   # Optional extra list only, v0.8.1. Empty refuses nothing.
+   # A domain is approved automatically when its maker is
+   # Verified or Certified, the domain matches the maker
+   # profile, and the automatic checks do not fail.
+   RELAYER_APPROVED_DOMAINS = ""
    RELAYER_ALLOWED_ORIGINS = "https://alo-elihs.github.io,http://localhost:8787"
    RELAYER_DAILY_SPEND_CAP_POL = "1.0"
    [[kv_namespaces]]
@@ -405,20 +411,16 @@ pages say the relayer is not live yet.
 5. Make a fresh test wallet for the relayer, only for Amoy,
    never a wallet that holds real funds. Fund it free from the
    Polygon faucet, https://faucet.polygon.technology, Amoy, POL.
-   This step is BLOCKED right now. The deployer wallet balance
-   was 0.0407 test POL after the v0.4 deploy, which is not
-   enough for a batch: a batch costs about 0.11 POL for 3
-   units, and the relayer funds 0.2 POL per batch, plus 0.05
-   POL to create a maker. The last faucet claim was about
-   06:45 EST on 2026-12-08, for
-   0x359AB59569B50AA28346D5404CeeAfDF4B626c87, so a new claim
-   may be rate limited until tomorrow, 2026-12-09. The exact
-   step needed: claim test POL from the Polygon Amoy faucet
-   for the relayer wallet, at least 1.0 POL to cover the daily
-   spend cap, and do not use the deployer wallet as the
-   relayer wallet until it is topped up. Do not spend money
-   on this: the faucet is free, and if it refuses, wait a day
-   and try again, do not buy POL.
+   The relayer wallet is Wallet B,
+   0xF9e02721bB31c51830055d24acfc8E9Ef658A8d3, funded free
+   from the Polygon faucet on 2026-12-08 with 1.0 POL, and
+   0.7356 POL remained after the test batch on 2026-12-08.
+   A batch costs about 0.11 POL for 3 units, and the relayer
+   funds 0.2 POL per batch, plus 0.05 POL to create a maker.
+   Top the wallet up free from the faucet when it runs low,
+   at least 1.0 POL to cover the daily spend cap. Do not
+   spend money on this: the faucet is free, and if it
+   refuses, wait a day and try again, do not buy POL.
 6. Set the secrets, never in code, never in `wrangler.toml`:
    `npx wrangler secret put RELAYER_PRIVATE_KEY`, then paste the
    relayer test wallet private key when asked. It is stored by
@@ -447,10 +449,13 @@ pages say the relayer is not live yet.
    pages to GitHub Pages. Until then `RELAYER_URL` is empty and
    both pages say the relayer is not live yet, and fall back to
    the wallet path and the local device record.
-10. Add a producer domain to the allowlist only after a human
-    has checked that producer. Change `RELAYER_APPROVED_DOMAINS`
-    in `wrangler.toml` and redeploy. An empty allowlist refuses
-    every batch, which is the safe default.
+10. No manual allowlist step, v0.8.1. A producer domain is
+    approved automatically when its maker is Verified or
+    Certified on chain, the domain matches the maker profile
+    domain on chain, and the automatic checks do not fail.
+    Do not add a domain to `RELAYER_APPROVED_DOMAINS` and do
+    not redeploy per producer. That setting is an optional
+    extra list only, and an empty list refuses nothing.
 
 ## Run free, local Node server
 
@@ -459,7 +464,7 @@ For testing on your own machine, no account at all:
 ```sh
 cp relayer/.env.example relayer/.env
 # fill in AMOY_RPC_URL and RELAYER_PRIVATE_KEY in relayer/.env, test wallet only
-# add your test domain to RELAYER_APPROVED_DOMAINS
+# RELAYER_APPROVED_DOMAINS is optional only, v0.8.1, empty refuses nothing
 # generate a store key: node relayer/backup.mjs keygen
 npm run relayer
 ```
@@ -488,9 +493,11 @@ store file holds the producer keys, encrypted when
    ever leak.
 2. The relayer never verifies a maker. It only submits the
    evidence hash and checks the level the owner set. A human
-   reviewer and the owner are the verification. The allowlist
-   is a second gate, not a substitute: add a domain only after
-   that human check.
+   reviewer and the owner are the verification. The automatic
+   domain check is a second gate, not a substitute: a domain
+   is approved only when its maker is Verified or Certified,
+   the domain matches the maker profile, and the automatic
+   checks do not fail.
 3. The relayer pays gas, so it can be drained by spam. Rate
    limits live in the store now, per IP, per email, and per
    serial, and batch funding is capped at 0.2 test POL per
@@ -542,17 +549,15 @@ store file holds the producer keys, encrypted when
 
 ## What is still not live
 
-The relayer code is built and tested, 29 tests in
-`test/relayer.mjs`, but the Worker is not deployed.
-`RELAYER_URL` is empty in `producer.html` and `scan.html`,
-so the wallet free path explains that it is not live yet, and
-the scan page records concealed uses on the shopper device
-only. Deploying the Worker is blocked on the faucet top up in
-step 5 above: the relayer wallet needs at least 1.0 test POL,
-and the last faucet claim was about 06:45 EST on 2026-12-08,
-so a new claim may be rate limited until tomorrow. Funding
-the relayer wallet, deploying the Worker, adding an approved
-domain, and setting `RELAYER_URL` are the remaining steps,
-all in the guide above. Nothing in this repo creates a
-Cloudflare account, spends money, or deploys to mainnet on
-its own.
+The relayer code is built and tested, 42 tests in
+`test/relayer.mjs`, and the Worker is deployed live at
+https://trueorigin-relayer.trueorigin.workers.dev, v0.8.0,
+on Polygon Amoy, contract
+0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7. `RELAYER_URL`
+is set in `producer.html` and `scan.html`, so the wallet
+free path is live. Domain approval is automatic, v0.8.1:
+a domain is approved when its maker is Verified or
+Certified, the domain matches the maker profile, and the
+automatic checks do not fail, with no manual allowlist
+step. Nothing in this repo creates a Cloudflare account,
+spends money, or deploys to mainnet on its own.
