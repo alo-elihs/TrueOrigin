@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrueOrigin verified makers</title>
+<meta name="description" content="Public list of TrueOrigin makers, with their verification level, company prefix, and domain. Read live from the Polygon Amoy contract.">
+<style>
+body{margin:0;font-family:system-ui,Arial,sans-serif;background:#f7f5ef;color:#14201a;line-height:1.6}
+header{background:#0f3d2e;color:#fff;padding:20px}
+header a{color:#fff}
+main{max-width:760px;margin:0 auto;padding:20px}
+.card{background:#fff;border:1px solid #d8d2c2;border-radius:14px;padding:20px;margin:18px 0}
+button{background:#0f3d2e;color:#fff;border:0;padding:13px 20px;border-radius:10px;font-weight:700;font-size:16px;cursor:pointer;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td,th{text-align:left;padding:8px 4px;border-bottom:1px solid #e2ddd0;vertical-align:top}
+a{color:#0f3d2e}
+.mono{word-break:break-all;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.small{font-size:14px;color:#4a5a50}
+.badge{display:inline-block;border-radius:20px;padding:4px 12px;font-size:14px;font-weight:700;color:#fff}
+.badge0{background:#a86a00}
+.badge1{background:#a86a00}
+.badge2{background:#147a3d}
+.badge3{background:#0f3d2e}
+</style>
+</head>
+<body>
+<header>
+<main style="padding:0">
+<p style="margin:0"><a href="index.html">TRUEORIGIN</a></p>
+<h1 style="margin:6px 0 0;font-size:26px">Verified makers</h1>
+<p style="margin:4px 0 0;opacity:.92">Public list, read live from the Polygon Amoy contract. No account, no wallet, free view calls only.</p>
+</main>
+</header>
+<main>
+<div class="card">
+<h2 style="margin-top:0">What the levels mean</h2>
+<p><strong>0 Unverified:</strong> self registered, no evidence checked. Test only. Products show Amber, never Green.</p>
+<p><strong>1 Pending:</strong> evidence submitted, waiting for human review. Products show Amber.</p>
+<p><strong>2 Verified:</strong> business registration plus GS1 company prefix plus company domain checked by a human reviewer. Products can show Green.</p>
+<p><strong>3 Certified:</strong> Verified plus a lab attestation on file. Products show Green with a Certified badge.</p>
+<p class="small">Verification is human at first. A determined scammer with fake papers could still pass a first check, which is why shoppers can report a fake from the scan page, and a proven fake leads to the maker being deactivated and their products showing Red. The blockchain proves a record was not changed after it was written. Verification proves who made it in the first place.</p>
+<p><button type="button" onclick="loadMakers()">Load the makers list</button></p>
+<div id="status"><p class="small">Press the button to read the live contract.</p></div>
+</div>
+<div id="output"></div>
+<div class="card">
+<p><a href="index.html">Back to home</a> | <a href="scan.html">Scan page</a> | <a href="producer.html">Producer tool</a></p>
+<p class="small">Contract: <a class="mono" href="https://amoy.polygonscan.com/address/0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9">0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9</a>, Polygon Amoy, chain id 80002. This is the v0.3 contract until v0.4 deploys. On v0.3, makers only have Verified or Open, so the list shows Open makers as Unverified, level 0.</p>
+</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js"></script>
+<script>
+var CHAIN = {
+  address: "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9",
+  chainId: 80002,
+  explorer: "https://amoy.polygonscan.com",
+  rpcs: ["https://polygon-amoy-bor-rpc.publicnode.com", "https://rpc-amoy.polygon.technology"],
+  abi: [
+    "function getMakers() view returns (address[])",
+    "function makerInfo(address maker) view returns (bool approved, bool verified, bool openMaker, string name)",
+    "function makerVerificationLevel(address maker) view returns (uint8)",
+    "function getMakerVerification(address maker) view returns (uint8 level, bytes32 evidenceHash, uint64 verifiedAt, bytes32 labAttestationHash, bool deactivated)",
+    "function getMakerProfile(address maker) view returns (string companyPrefix, string domain, string gs1Prefix, string businessReg)"
+  ]
+};
+var LABELS = ["Unverified", "Pending", "Verified", "Certified"];
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+async function loadMakers() {
+  var status = document.getElementById("status");
+  var out = document.getElementById("output");
+  if (!window.ethers) { status.innerHTML = "<p><strong>The chain library did not load.</strong> Check your connection and refresh.</p>"; return; }
+  status.innerHTML = "<p>Reading the live contract…</p>";
+  var provider = null;
+  var rpc = null;
+  for (var i = 0; i < CHAIN.rpcs.length; i++) {
+    try {
+      var p = new ethers.JsonRpcProvider(CHAIN.rpcs[i]);
+      var network = await Promise.race([p.getNetwork(), new Promise(function (_, rej) { setTimeout(function () { rej(new Error("timeout")); }, 10000); })]);
+      if (String(network.chainId) === String(CHAIN.chainId)) { provider = p; rpc = CHAIN.rpcs[i]; break; }
+    } catch (e) { /* try the next RPC */ }
+  }
+  if (!provider) { status.innerHTML = "<p><strong>The Polygon Amoy chain could not be reached.</strong> Try again in a moment.</p>"; return; }
+  try {
+    var contract = new ethers.Contract(CHAIN.address, CHAIN.abi, provider);
+    var makers = await contract.getMakers();
+    if (!makers || !makers.length) {
+      status.innerHTML = "<p>No makers are registered on this contract yet.</p>";
+      out.innerHTML = "";
+      return;
+    }
+    var rows = [];
+    for (var j = 0; j < makers.length; j++) {
+      var address = makers[j];
+      var level = 0;
+      var name = "";
+      var profile = ["", "", "", ""];
+      var verifiedAt = 0;
+      var deactivated = false;
+      try {
+        var v = await contract.getMakerVerification(address);
+        level = Number(v[0]);
+        verifiedAt = Number(v[2]);
+        deactivated = !!v[4];
+      } catch (e) {
+        var info = await contract.makerInfo(address);
+        level = info[1] ? 2 : 0;
+        name = info[3] || "";
+      }
+      try {
+        profile = await contract.getMakerProfile(address);
+      } catch (e) { /* v0.3 has no profile view */ }
+      if (!name) {
+        try { var info2 = await contract.makerInfo(address); name = info2[3] || ""; } catch (e) { /* leave blank */ }
+      }
+      rows.push({ address: address, level: level, name: name, companyPrefix: profile[0] || "", domain: profile[1] || "", gs1Prefix: profile[2] || "", verifiedAt: verifiedAt, deactivated: deactivated });
+    }
+    status.innerHTML = "<p><strong>" + rows.length + " maker(s)</strong> on the live contract, via " + escapeHtml(rpc) + ".</p>";
+    var html = '<div class="card"><table><tr><th>Maker</th><th>Level</th><th>Prefix and domain</th></tr>';
+    rows.forEach(function (r) {
+      var date = r.verifiedAt ? new Date(r.verifiedAt * 1000).toISOString().slice(0, 10) : "Not verified yet";
+      html += "<tr><td><strong>" + escapeHtml(r.name || "Unnamed maker") + "</strong><br><span class=\"mono\">" + escapeHtml(r.address) + "</span>" + (r.deactivated ? "<br><strong>Deactivated after a claim</strong>" : "") + "</td>"
+        + "<td><span class=\"badge badge" + r.level + "\">" + LABELS[r.level] + "</span><br><span class=\"small\">Verified on " + escapeHtml(date) + "</span></td>"
+        + "<td>Prefix: " + escapeHtml(r.companyPrefix || "not claimed yet") + "<br>Domain: " + escapeHtml(r.domain || "not given") + "<br>GS1: " + escapeHtml(r.gs1Prefix || "not given") + "</td></tr>";
+    });
+    html += "</table></div>";
+    out.innerHTML = html;
+  } catch (e) {
+    status.innerHTML = "<p><strong>Could not read the makers list.</strong> " + escapeHtml(e && e.message ? e.message : "Unknown error") + "</p>";
+  }
+}
+</script>
+</body>
+</html>
