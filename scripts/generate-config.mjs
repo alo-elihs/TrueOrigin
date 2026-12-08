@@ -57,6 +57,8 @@ const config = {
   contractVersion: version.contractVersion,
   contractName: version.contractName,
   contract: version.contract,
+  viewsContract: version.viewsContract,
+  directoryContract: version.directoryContract,
   chainId: version.chainId,
   chain: version.chain,
   mainnetChainId: version.mainnetChainId,
