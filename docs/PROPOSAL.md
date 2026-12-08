@@ -58,7 +58,7 @@ A ledger cannot prove the first entry was true. TrueOrigin does not pretend it c
 Build on standards, do not invent a new identity.
 
 1. Identity: GS1 Digital Link. The QR is a web link with GTIN and serial. That means the same code works at checkout and on a phone. For producers without a GS1 prefix, offer a free standards shaped fallback identifier in the same pattern, so cost is not a gate.
-2. Events: GS1 EPCIS 2.0 and CBV 2.0. Every movement is a standard event, so data can move to another vendor, satisfy FSMA 204 export, and feed an EU Digital Product Passport where it applies.
+2. Events: GS1 EPCIS 2.0 and CBV 2.0. Every movement is a standard event, so data can move to another vendor and satisfy FSMA 204 export. It does not feed an EU Digital Product Passport for food: food and feed are excluded from the EU Digital Product Passport under ESPR Regulation (EU) 2024/1781, Article 1(2), so no DPP is mandated for food, and this export must never be described as DPP compliance. The EPCIS export itself is real, in `core/epcis.js`: `node scripts/export-epcis.mjs` writes a product journey as an EPCIS 2.0 JSON document.
 3. Issuer identity: W3C Decentralised Identifiers and Verifiable Credentials. GS1 identifies the product. Signed credentials identify who vouched for it.
 4. Ledger minimalism: Only the hash and the signature go on chain. Data stays off chain, portable and verifiable from the hash alone, so a certificate remains checkable even if the platform closes.
 5. Resolver: A public resolver, free to use, like public DNS. One link routes a consumer to a product page, a repairer to instructions, a regulator to compliance data.
@@ -81,7 +81,7 @@ One scan, no app, no account, no wallet, no token. One screen, three facts, in t
 
 ## 9. Producer experience
 
-A phone and a printer is enough to start. Register a batch, print serialised QR labels, scan events as goods move. No ERP integration is needed to start. EPCIS export is available when a buyer or regulator asks for it.
+A phone and a printer is enough to start. Register a batch, print serialised QR labels, scan events as goods move. No ERP integration is needed to start. EPCIS export is built, in `core/epcis.js`, and runs with `node scripts/export-epcis.mjs`: it writes a product journey as an EPCIS 2.0 JSON document a buyer or regulator can read. It is a voluntary journey record, not EU Digital Product Passport compliance, because food is excluded from the DPP under ESPR Regulation (EU) 2024/1781, Article 1(2).
 
 ## 10. Business model
 
@@ -104,14 +104,14 @@ Start where fakes hurt most and the value per unit justifies unit level proof. H
 
 ## 13. Costs
 
-Research quotes an MVP at 80,000 dollars to 150,000 dollars, and a full system at 400,000 dollars to 1.5 million dollars. TrueOrigin must be built leaner, with open code, a public chain or low cost ledger, and data off chain. The money is not in gas fees, which are cents per record on low cost chains. The money is in integration, onboarding, labels, training and support. Keep the producer entry near zero, and charge for support and trust services only after value is proved. V0.1 in this repo costs zero to run, because it is static and free on GitHub Pages.
+Research quotes an MVP at 80,000 dollars to 150,000 dollars, and a full system at 400,000 dollars to 1.5 million dollars. TrueOrigin must be built leaner, with open code, a public chain or low cost ledger, and data off chain. Gas is measured, not guessed: see `docs/COSTS.md`, which prices a 3 unit batch at about $0.031 on Polygon mainnet at 275 gwei and POL $0.061, dated 8 December 2026, and retires the old about a cent a batch guess. The money is in integration, onboarding, labels, training and support. Keep the producer entry near zero, and charge for support and trust services only after value is proved. V0.1 in this repo costs zero to run, because it is static and free on GitHub Pages.
 
 ## 14. Risks and honest limits
 
 1. First entry fraud cannot be eliminated, only made harder to hide. Any claim to eliminate counterfeiting would repeat the marketing error of the first wave.
 2. Adoption is slow without a buyer mandate or a price premium. Build from the bottom up, with producers who gain direct sales, not by building a network and hoping others join.
 3. GS1 prefix cost and label printing are real barriers for the smallest producers. The fallback identifier must be credible.
-4. If the system is not GS1 and EPCIS compatible, it will be bypassed by EU Digital Product Passport compliant platforms. Standards first is not optional.
+4. If the system is not GS1 and EPCIS compatible, it will be bypassed by platforms that need standards shaped data. Standards first is not optional. That does not make TrueOrigin EU Digital Product Passport compliant for food: food is excluded from the DPP under ESPR Regulation (EU) 2024/1781, Article 1(2), and no DPP is mandated for it.
 5. A copied outside QR will still show a true history for that code. The verdict must come from the single use inside code and the scan log, not from the outside QR alone.
 
 ## 15. What success looks like
