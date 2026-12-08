@@ -28,6 +28,7 @@ export const VIEWS_ABI = [
   "function isSerialUsed(string gtin, string serial) view returns (bool exists, uint256 scanCount, bool concealedUsed)",
   "function makerVerificationLevel(address maker) view returns (uint8)",
   "function getMakerVerification(address maker) view returns (uint8 level, bytes32 evidenceHash, uint64 verifiedAt, bytes32 labAttestationHash, bool deactivated)",
+  "function getMakerProfile(address maker) view returns (string companyPrefix, string domain, string gs1Prefix, string businessReg)",
   "function getPrefixOwner(string companyPrefix) view returns (address)",
 ];
 
@@ -58,6 +59,10 @@ export function createLiveChain({ rpcUrl, privateKey, contractAddress, viewsCont
     checkChainId,
     async getMakerLevel(maker) {
       return Number(await viewsContract.makerVerificationLevel(maker));
+    },
+    async getMakerProfile(maker) {
+      const p = await viewsContract.getMakerProfile(maker);
+      return { companyPrefix: p[0], domain: p[1], gs1Prefix: p[2], businessReg: p[3] };
     },
     async isMaker(maker) {
       return await contract.isMaker(maker);
