@@ -95,6 +95,14 @@ body.print-concealed #concealedSection{display:block}
 <input id="country" value="NG" maxlength="2">
 <label for="businessReg">Business registration number</label>
 <input id="businessReg" value="">
+<label for="vatNumber">VAT number, optional, for EU makers. VIES checks it free, no key, and it proves VAT registration, not incorporation</label>
+<input id="vatNumber" value="" placeholder="e.g. DE136743193">
+<label for="lei">LEI, optional, for any company that has one. GLEIF checks it free, no key, worldwide</label>
+<input id="lei" value="" placeholder="e.g. HWUPKR0MPOU8FGXBT394">
+<label for="usState">US state of incorporation, optional, 2 letters, for US makers, e.g. CA, DE, NY</label>
+<input id="usState" value="" maxlength="2" placeholder="e.g. CA">
+<label for="ticker">Stock ticker, optional, for a US public company, e.g. AAPL. SEC EDGAR checks it free, no key</label>
+<input id="ticker" value="" placeholder="e.g. AAPL">
 <label for="gs1Prefix">GS1 company prefix</label>
 <input id="gs1Prefix" value="">
 <label><input id="noGs1" type="checkbox" onchange="updateGs1Fields()"> I do not have a GS1 licence, use the free TrueOrigin ID instead</label>
@@ -199,7 +207,7 @@ body.print-concealed #concealedSection{display:block}
 <div class="card noPrint">
 <h2 style="margin-top:0">Scale, batches today and the merkle root path</h2>
 <p class="small">Today a batch is at most 20 units in one on chain transaction, because the v0.4 contract registers every serial in the call, and gas grows with the batch. Every unit is validated off chain first, and a batch with any bad unit is not submitted at all, so a bad batch is never half registered. For larger runs, split the batch into groups of 20. The future scale path is a merkle root batch: the producer builds a merkle tree of all the unit hashes off chain, registers only the 32 byte root on chain in one cheap call, and a shopper proves a unit belongs to the batch with a merkle proof. That needs a contract change, which another workstream owns, see docs/SCALING.md. It is not implemented here.</p>
-<p class="small">TrueOrigin works worldwide, in every country. Nigeria CAC and UK Companies House are examples of country registries, not a limit. Where a country has no free registry API, the check falls back to manual human review, never to a pass and never to a rejection just because of the country.</p>
+<p class="small">TrueOrigin works worldwide, in every country. Automatic registry checks run free, no key, for the UK through Companies House, for Brazil through BrasilAPI by CNPJ, for US public companies through SEC EDGAR by CIK or stock ticker, for EU makers through VIES when a VAT number is supplied, and for any company with an LEI through GLEIF. Nigeria CAC has no public API, so the final check is the human CAC public search, with a partial automatic check through OpenCorporates when a free token is set. Where a country has no free registry API, the check falls back to manual human review, never to a pass and never to a rejection just because of the country.</p>
 </div>
 
 <div class="card noPrint">
@@ -414,7 +422,11 @@ function verificationFields() {
   var email = document.getElementById("email").value.trim();
   var labId = document.getElementById("labId").value.trim();
   var labSignature = document.getElementById("labSignature").value.trim();
-  return { legalName: legalName, country: country, businessReg: businessReg, gs1Prefix: gs1Prefix, noGs1: noGs1, domain: domain, email: email, labId: labId, labSignature: labSignature };
+  var vatNumber = document.getElementById("vatNumber") ? document.getElementById("vatNumber").value.trim() : "";
+  var lei = document.getElementById("lei") ? document.getElementById("lei").value.trim() : "";
+  var usState = document.getElementById("usState") ? document.getElementById("usState").value.trim().toUpperCase() : "";
+  var ticker = document.getElementById("ticker") ? document.getElementById("ticker").value.trim().toUpperCase() : "";
+  return { legalName: legalName, country: country, businessReg: businessReg, gs1Prefix: gs1Prefix, noGs1: noGs1, domain: domain, email: email, labId: labId, labSignature: labSignature, vatNumber: vatNumber, lei: lei, usState: usState, ticker: ticker };
 }
 function updateGs1Fields() {
   var noGs1 = document.getElementById("noGs1").checked;
@@ -739,6 +751,7 @@ function relayerFormBody() {
   if (!TrueOriginIdentity.isValidPackType(packType)) { alert("Pack type is not recognised. Choose a pack type from the list, it is never treated as a box."); return null; }
   var email = document.getElementById("relayerEmail").value.trim();
   var mode = document.getElementById("relayerMode").value;
+  var f = verificationFields();
   if (!email || email.indexOf("@") < 0) { alert("Enter your company email in the relayer box first."); return null; }
   if (!TrueOriginIdentity.validateGTIN(gtin)) { alert("GTIN check digit does not match. Try 09506000134352 for honey or 09506000134369 for olive oil."); return null; }
   if (!/^[A-Z]{4}$/.test(companyPrefix) || !/^[A-Z]{4}$/.test(productPrefix)) { alert("Company prefix and product prefix must each be exactly 4 letters, A to Z."); return null; }
@@ -760,7 +773,11 @@ function relayerFormBody() {
     packType: packType,
     count: count,
     mode: mode,
-    domain: email.split("@")[1] || ""
+    domain: email.split("@")[1] || "",
+    vatNumber: f.vatNumber || "",
+    lei: f.lei || "",
+    usState: f.usState || "",
+    ticker: f.ticker || ""
   };
 }
 function relayerErrorText(res) {
@@ -1040,6 +1057,10 @@ window.runAutoChecks = async function () {
       domainToken: window.trueoriginDomainToken || "",
       brand: f.legalName,
       labAttestation: false,
+      vatNumber: f.vatNumber || "",
+      lei: f.lei || "",
+      usState: f.usState || "",
+      ticker: f.ticker || "",
     };
     var result;
     if (f.noGs1) {
