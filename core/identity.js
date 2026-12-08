@@ -44,7 +44,7 @@
       result.valid = true;
       return result;
     }
-    result.error = "Could not read this code. Try a serial like HON2026A001 or a full GS1 Digital Link.";
+    result.error = "Could not read this code. Try a serial like TSTEHONEPVB06A96IBR31JMN or a full GS1 Digital Link.";
     return result;
   }
 
