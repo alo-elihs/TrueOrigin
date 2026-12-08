@@ -16,9 +16,9 @@ import { canonicalBirthJson } from "../scripts/canonical.mjs";
 const deployment = JSON.parse(
   readFileSync(new URL("../deployments/amoy.json", import.meta.url), "utf8")
 );
-const artifact = JSON.parse(
-  readFileSync(new URL("../build/ProductRegistry.json", import.meta.url), "utf8")
-);
+// The live contract is v0.4: use its pinned ABI, not the v0.8
+// build artifact, whose read functions moved to the views contract.
+import { V04_ABI } from "./v04-abi.mjs";
 const liveTest = JSON.parse(
   readFileSync(new URL("../deployments/live-test.json", import.meta.url), "utf8")
 );
@@ -63,7 +63,7 @@ test("live v0.4 contract answers on Amoy and the v0.3 batch is not on it", async
   const connected = await connect();
   if (!connected) return;
   const { provider } = connected;
-  const contract = new ethers.Contract(CONTRACT, artifact.abi, provider);
+  const contract = new ethers.Contract(CONTRACT, V04_ABI, provider);
 
   // The v0.4 deployer is a Verified maker, level 2, via addMaker.
   assert.equal(Number(await contract.makerVerificationLevel(deployment.deployer)), 2, "deployer is Verified on v0.4");
@@ -82,7 +82,7 @@ test("a demo serial that was never registered is not on chain", async () => {
   const connected = await connect();
   if (!connected) return;
   const { provider } = connected;
-  const contract = new ethers.Contract(CONTRACT, artifact.abi, provider);
+  const contract = new ethers.Contract(CONTRACT, V04_ABI, provider);
   const used = await contract.isSerialUsed("09506000134352", "HON2026A002");
   assert.equal(used[0], false, "HON2026A002 was never registered on chain");
   const verdict = await contract.verifyProduct(
