@@ -2,11 +2,27 @@
 pragma solidity ^0.8.20;
 
 /// @title TrueOrigin ProductRegistry
-/// @notice On chain registry for TrueOrigin v0.3, Polygon Amoy testnet.
-/// @dev v0.3 is LIVE, not demo: any producer can self register as a maker
-///      with registerMaker, and register up to 20 units in one transaction
-///      with registerBatch. Owner approved makers are marked verified;
-///      self registered makers are open makers until the owner verifies them.
+/// @notice On chain registry for TrueOrigin v0.4, Polygon Amoy testnet.
+/// @dev v0.4 adds verified makers. v0.3 is LIVE, not demo: any producer
+///      can self register as a maker with registerMaker, and register
+///      up to 20 units in one transaction with registerBatch.
+/// @dev v0.4 verification levels: 0 Unverified, 1 Pending, 2 Verified,
+///      3 Certified. Open registration still lets any producer test,
+///      but a shopper only gets a full Green from a Verified or
+///      Certified maker. An Unverified maker gets Amber, never Green.
+///      A company prefix is not first come: it is tied to a GS1 company
+///      prefix and a company domain, and a second claim for the same
+///      prefix is a dispute the owner must resolve. A scammer who
+///      registers first with a real company name can be deactivated,
+///      with their products, by disputePrefix.
+/// @dev Backward compatibility: every v0.3 function keeps its exact
+///      signature and return shape, so the live v0.3 site and its
+///      tests keep working against the v0.4 contract. The verification
+///      level is exposed by the NEW functions makerVerificationLevel
+///      and getMakerVerification, not by changing makerInfo, and the
+///      unverified flag for a product is exposed by the NEW view
+///      productVerificationLevel, not by changing getProduct. Only
+///      the hash of an evidence pack goes on chain, never the files.
 /// @dev Only the hash of a birth record goes on chain. Full product data
 ///      (name, maker, lab result, certificates, journey) stays off chain
 ///      as portable JSON, and the stored hash proves that data was not
@@ -38,6 +54,61 @@ contract ProductRegistry {
     mapping(address => string) public makerName;
     mapping(address => bool) public isOpenMaker;
     mapping(address => bool) public isVerifiedMaker;
+
+    /// @notice v0.4 verification levels. 0 Unverified: self registered,
+    ///         no evidence checked, test only, never a full Green.
+    ///         1 Pending: evidence submitted, waiting for human review.
+    ///         2 Verified: business registration plus GS1 company prefix
+    ///         plus company domain checked by a human reviewer.
+    ///         3 Certified: Verified plus a lab attestation on file.
+    uint8 public constant LEVEL_UNVERIFIED = 0;
+    uint8 public constant LEVEL_PENDING = 1;
+    uint8 public constant LEVEL_VERIFIED = 2;
+    uint8 public constant LEVEL_CERTIFIED = 3;
+
+    mapping(address => uint8) public makerLevel;
+    mapping(address => bytes32) public verificationEvidenceHash;
+    mapping(address => string) public makerDomain;
+    mapping(address => string) public makerGs1Prefix;
+    mapping(address => string) public makerBusinessReg;
+    mapping(address => string) public makerCompanyPrefix;
+    mapping(address => uint64) public makerVerifiedAt;
+    mapping(address => bytes32) public makerLabAttestation;
+    mapping(address => bool) public makerDeactivated;
+    mapping(address => bytes32[]) private makerProductKeys;
+    mapping(bytes32 => uint8) public productMakerLevel;
+    address[] private makerList;
+    mapping(address => bool) private makerListed;
+
+    struct VerificationEvidence {
+        bytes32 evidenceHash;
+        string legalName;
+        string businessReg;
+        string gs1Prefix;
+        string domain;
+        string email;
+        uint64 submittedAt;
+    }
+    mapping(address => VerificationEvidence) private verificationEvidence;
+
+    /// @notice Prefix registry. A company prefix (4 letters, e.g. SUNR)
+    ///         is owned by one maker address, tied to a GS1 company
+    ///         prefix. A second claim for the same prefix does not
+    ///         overwrite it: it is recorded as a dispute claim and only
+    ///         the owner can resolve it with disputePrefix.
+    mapping(string => address) public prefixOwner;
+    mapping(string => string) public prefixGs1;
+    mapping(string => bytes32) public prefixDomainProof;
+    mapping(string => bytes32) public prefixGs1Proof;
+
+    struct PrefixClaim {
+        address claimant;
+        bytes32 proofHash;
+        uint64 claimedAt;
+        bool resolved;
+        bool upheld;
+    }
+    mapping(string => PrefixClaim) public prefixClaims;
 
     struct Product {
         string gtin;
@@ -76,6 +147,13 @@ contract ProductRegistry {
     event MakerRegistered(address indexed maker, string name);
     event MakerVerified(address indexed maker, address indexed verifiedBy);
     event MakerUnverified(address indexed maker, address indexed verifiedBy);
+    event MakerCertified(address indexed maker, address indexed certifiedBy, bytes32 labAttestationHash);
+    event VerificationRequested(address indexed maker, bytes32 evidenceHash, string gs1Prefix, string domain);
+    event VerificationEvidenceSubmitted(address indexed maker, bytes32 evidenceHash);
+    event PrefixClaimed(string companyPrefix, address indexed maker, string gs1Prefix);
+    event PrefixClaimFiled(string companyPrefix, address indexed claimant, bytes32 proofHash);
+    event PrefixDisputeResolved(string companyPrefix, address indexed rightfulMaker, address indexed squatter, bool upheld);
+    event MakerDeactivated(address indexed maker, address indexed deactivatedBy, string reason);
     event BatchRegistered(address indexed maker, string batch, uint256 count);
     event ProductRegistered(
         bytes32 indexed productKey,
@@ -118,7 +196,30 @@ contract ProductRegistry {
 
     modifier onlyMaker() {
         require(isMaker[msg.sender], "TrueOrigin: caller is not an approved maker");
+        require(!makerDeactivated[msg.sender], "TrueOrigin: maker is deactivated after a claim");
         _;
+    }
+
+    function _addMakerToList(address maker) internal {
+        if (!makerListed[maker]) {
+            makerListed[maker] = true;
+            makerList.push(maker);
+        }
+    }
+
+    /// @notice v0.4: the 4 letter company prefix must be plain A to Z.
+    function _validCompanyPrefix(string memory prefix) internal pure returns (bool) {
+        bytes memory b = bytes(prefix);
+        if (b.length != 4) {
+            return false;
+        }
+        for (uint256 j = 0; j < 4; j++) {
+            uint8 c = uint8(b[j]);
+            if (c < 65 || c > 90) {
+                return false;
+            }
+        }
+        return true;
     }
 
     constructor() {
@@ -202,6 +303,11 @@ contract ProductRegistry {
 
     /// @notice Maker record for one address: approved, verified, open,
     ///         and the display name the maker gave at onboarding.
+    /// @dev v0.4 keeps this exact 4 value shape for backward
+    ///         compatibility with the v0.3 site. The verification
+    ///         level is in makerVerificationLevel and
+    ///         getMakerVerification. verified true maps to level 2
+    ///         or 3, verified false maps to level 0 or 1.
     function makerInfo(address maker)
         external
         view
@@ -213,6 +319,89 @@ contract ProductRegistry {
         )
     {
         return (isMaker[maker], isVerifiedMaker[maker], isOpenMaker[maker], makerName[maker]);
+    }
+
+    /// @notice v0.4: verification level for one maker.
+    ///         0 Unverified, 1 Pending, 2 Verified, 3 Certified.
+    function makerVerificationLevel(address maker) external view returns (uint8) {
+        return makerLevel[maker];
+    }
+
+    /// @notice v0.4: verification record for one maker, for the
+    ///         scan page and the public verified makers list. Fixed
+    ///         size values only, so the stack stays shallow. The
+    ///         text fields are in getMakerProfile.
+    function getMakerVerification(address maker)
+        external
+        view
+        returns (
+            uint8 level,
+            bytes32 evidenceHash,
+            uint64 verifiedAt,
+            bytes32 labAttestationHash,
+            bool deactivated
+        )
+    {
+        return (
+            makerLevel[maker],
+            verificationEvidenceHash[maker],
+            makerVerifiedAt[maker],
+            makerLabAttestation[maker],
+            makerDeactivated[maker]
+        );
+    }
+
+    /// @notice v0.4: text identity for one maker: company prefix,
+    ///         domain, GS1 company prefix, and business registration.
+    function getMakerProfile(address maker)
+        external
+        view
+        returns (
+            string memory companyPrefix,
+            string memory domain,
+            string memory gs1Prefix,
+            string memory businessReg
+        )
+    {
+        return (
+            makerCompanyPrefix[maker],
+            makerDomain[maker],
+            makerGs1Prefix[maker],
+            makerBusinessReg[maker]
+        );
+    }
+
+    /// @notice v0.4: every maker address ever registered, in order.
+    ///         The public makers list page reads this, then calls
+    ///         getMakerVerification for each address.
+    function getMakers() external view returns (address[] memory) {
+        return makerList;
+    }
+
+    /// @notice v0.4: product keys registered by one maker, in order.
+    ///         Used by disputePrefix to deactivate a squatter maker
+    ///         and every product they registered.
+    function getMakerProducts(address maker) external view returns (bytes32[] memory) {
+        return makerProductKeys[maker];
+    }
+
+    /// @notice v0.4: verification level of the maker at the time one
+    ///         unit was registered. 0 means the maker was Unverified
+    ///         when the unit was registered, so the scan page must
+    ///         never give it a full Green, even if the maker is
+    ///         verified later.
+    function productVerificationLevel(string memory gtin, string memory serial)
+        external
+        view
+        returns (uint8)
+    {
+        return productMakerLevel[productKey(gtin, serial)];
+    }
+
+    /// @notice v0.4: owner of a company prefix, or the zero address
+    ///         when the prefix was never claimed.
+    function getPrefixOwner(string memory companyPrefix) external view returns (address) {
+        return prefixOwner[companyPrefix];
     }
 
     /// @notice v0.3 LIVE onboarding: any producer can register itself
@@ -228,9 +417,169 @@ contract ProductRegistry {
         isMaker[msg.sender] = true;
         isOpenMaker[msg.sender] = true;
         isVerifiedMaker[msg.sender] = false;
+        makerLevel[msg.sender] = LEVEL_UNVERIFIED;
         makerName[msg.sender] = name;
+        _addMakerToList(msg.sender);
         emit MakerRegistered(msg.sender, name);
         emit MakerAdded(msg.sender, msg.sender);
+    }
+
+    /// @notice v0.4: submit the verification evidence pack. Only the
+    ///         hash goes on chain, never the files. The pack holds the
+    ///         legal name, business registration number, GS1 company
+    ///         prefix, company domain, and a company email from that
+    ///         domain, plus SHA 256 hashes of the business certificate
+    ///         and the GS1 certificate files. The maker moves to
+    ///         Pending, level 1, until a human reviewer checks the
+    ///         evidence and the owner calls verifyMaker or
+    ///         certifyMaker. A maker can resubmit while Pending.
+    function requestVerification(
+        bytes32 evidenceHash,
+        string memory legalName,
+        string memory businessReg,
+        string memory gs1Prefix,
+        string memory domain,
+        string memory email
+    ) external onlyMaker {
+        require(makerLevel[msg.sender] == LEVEL_UNVERIFIED || makerLevel[msg.sender] == LEVEL_PENDING, "TrueOrigin: maker is already verified");
+        require(evidenceHash != bytes32(0), "TrueOrigin: evidence hash is empty");
+        require(bytes(legalName).length > 0, "TrueOrigin: legal name is empty");
+        require(bytes(businessReg).length > 0, "TrueOrigin: business registration is empty");
+        require(bytes(gs1Prefix).length > 0, "TrueOrigin: GS1 company prefix is empty");
+        require(bytes(domain).length > 0, "TrueOrigin: domain is empty");
+        require(bytes(email).length > 0, "TrueOrigin: email is empty");
+        verificationEvidence[msg.sender] = VerificationEvidence({
+            evidenceHash: evidenceHash,
+            legalName: legalName,
+            businessReg: businessReg,
+            gs1Prefix: gs1Prefix,
+            domain: domain,
+            email: email,
+            submittedAt: uint64(block.timestamp)
+        });
+        verificationEvidenceHash[msg.sender] = evidenceHash;
+        makerDomain[msg.sender] = domain;
+        makerGs1Prefix[msg.sender] = gs1Prefix;
+        makerBusinessReg[msg.sender] = businessReg;
+        makerLevel[msg.sender] = LEVEL_PENDING;
+        emit VerificationRequested(msg.sender, evidenceHash, gs1Prefix, domain);
+    }
+
+    /// @notice v0.4: update the evidence hash while Pending, for
+    ///         example after a reviewer asks for a clearer document.
+    function submitVerificationEvidence(bytes32 evidenceHash) external onlyMaker {
+        require(makerLevel[msg.sender] == LEVEL_PENDING, "TrueOrigin: maker is not pending verification");
+        require(evidenceHash != bytes32(0), "TrueOrigin: evidence hash is empty");
+        verificationEvidenceHash[msg.sender] = evidenceHash;
+        verificationEvidence[msg.sender].evidenceHash = evidenceHash;
+        emit VerificationEvidenceSubmitted(msg.sender, evidenceHash);
+    }
+
+    /// @notice v0.4: claim a company prefix. The prefix is tied to a
+    ///         GS1 company prefix, and the caller must supply a domain
+    ///         proof hash and a GS1 proof hash. A prefix that is
+    ///         already owned by another maker is rejected here: a
+    ///         second claim must go through claimPrefix as a dispute,
+    ///         and only the owner can resolve it with disputePrefix.
+    ///         A maker can only claim a prefix for itself, and only
+    ///         one prefix per maker in this version.
+    function claimCompanyPrefix(
+        string memory companyPrefix,
+        string memory gs1Prefix,
+        bytes32 domainProofHash,
+        bytes32 gs1ProofHash
+    ) external onlyMaker {
+        require(_validCompanyPrefix(companyPrefix), "TrueOrigin: company prefix must be 4 letters A to Z");
+        require(bytes(gs1Prefix).length > 0, "TrueOrigin: GS1 company prefix is empty");
+        require(domainProofHash != bytes32(0), "TrueOrigin: domain proof hash is empty");
+        require(gs1ProofHash != bytes32(0), "TrueOrigin: GS1 proof hash is empty");
+        address current = prefixOwner[companyPrefix];
+        require(current == address(0) || current == msg.sender, "TrueOrigin: prefix is already claimed, file a dispute with claimPrefix");
+        require(bytes(makerCompanyPrefix[msg.sender]).length == 0 || keccak256(bytes(makerCompanyPrefix[msg.sender])) == keccak256(bytes(companyPrefix)), "TrueOrigin: maker already claimed a different prefix");
+        prefixOwner[companyPrefix] = msg.sender;
+        prefixGs1[companyPrefix] = gs1Prefix;
+        prefixDomainProof[companyPrefix] = domainProofHash;
+        prefixGs1Proof[companyPrefix] = gs1ProofHash;
+        makerCompanyPrefix[msg.sender] = companyPrefix;
+        makerGs1Prefix[msg.sender] = gs1Prefix;
+        emit PrefixClaimed(companyPrefix, msg.sender, gs1Prefix);
+    }
+
+    /// @notice v0.4: file a dispute claim against a prefix that
+    ///         someone else already owns. The proof hash covers the
+    ///         trademark and GS1 proof for the real company. Only one
+    ///         open claim per prefix: a second claim while one is open
+    ///         is rejected. The owner resolves it with disputePrefix.
+    function claimPrefix(string memory companyPrefix, bytes32 proofHash) external onlyMaker {
+        require(_validCompanyPrefix(companyPrefix), "TrueOrigin: company prefix must be 4 letters A to Z");
+        require(proofHash != bytes32(0), "TrueOrigin: proof hash is empty");
+        address current = prefixOwner[companyPrefix];
+        require(current != address(0), "TrueOrigin: prefix was never claimed");
+        require(current != msg.sender, "TrueOrigin: maker already owns this prefix");
+        PrefixClaim storage claim = prefixClaims[companyPrefix];
+        require(!claim.resolved && claim.claimant == address(0), "TrueOrigin: a dispute claim is already open for this prefix");
+        prefixClaims[companyPrefix] = PrefixClaim({
+            claimant: msg.sender,
+            proofHash: proofHash,
+            claimedAt: uint64(block.timestamp),
+            resolved: false,
+            upheld: false
+        });
+        emit PrefixClaimFiled(companyPrefix, msg.sender, proofHash);
+    }
+
+    /// @notice v0.4: resolve a prefix dispute, owner only. When the
+    ///         claim is upheld, the prefix moves to the claimant, the
+    ///         squatter maker is deactivated, and every product the
+    ///         squatter registered is deactivated too, so their serials
+    ///         show Red, Maker deactivated after a claim, on the scan
+    ///         page. When the claim is rejected, the prefix stays with
+    ///         its owner and the claim is closed.
+    function disputePrefix(string memory companyPrefix, bool upholdClaim) external onlyOwner {
+        PrefixClaim storage claim = prefixClaims[companyPrefix];
+        require(claim.claimant != address(0), "TrueOrigin: no dispute claim is open for this prefix");
+        require(!claim.resolved, "TrueOrigin: dispute claim is already resolved");
+        address squatter = prefixOwner[companyPrefix];
+        claim.resolved = true;
+        claim.upheld = upholdClaim;
+        if (upholdClaim) {
+            address rightful = claim.claimant;
+            prefixOwner[companyPrefix] = rightful;
+            makerCompanyPrefix[rightful] = companyPrefix;
+            makerCompanyPrefix[squatter] = "";
+            _deactivateMakerInternal(squatter, "Prefix dispute upheld, prefix claimed by the rightful company");
+            emit PrefixDisputeResolved(companyPrefix, rightful, squatter, true);
+        } else {
+            emit PrefixDisputeResolved(companyPrefix, squatter, claim.claimant, false);
+        }
+    }
+
+    /// @notice v0.4: deactivate a maker and every product they
+    ///         registered, owner only. Used for a proven squatter or
+    ///         a fraud finding. Deactivated makers cannot register
+    ///         new products, and their old products show Red on scan.
+    function deactivateMaker(address maker, string memory reason) external onlyOwner {
+        require(isMaker[maker], "TrueOrigin: maker is not registered");
+        _deactivateMakerInternal(maker, reason);
+        emit MakerDeactivated(maker, msg.sender, reason);
+    }
+
+    function _deactivateMakerInternal(address maker, string memory reason) internal {
+        if (!makerDeactivated[maker]) {
+            makerDeactivated[maker] = true;
+        }
+        isMaker[maker] = false;
+        isVerifiedMaker[maker] = false;
+        makerLevel[maker] = LEVEL_UNVERIFIED;
+        bytes32[] storage keys = makerProductKeys[maker];
+        for (uint256 i = 0; i < keys.length; i++) {
+            Product storage product = products[keys[i]];
+            if (!product.deactivated) {
+                product.deactivated = true;
+                product.deactivatedReason = reason;
+                emit ProductDeactivated(keys[i], product.gtin, product.serial, reason, msg.sender);
+            }
+        }
     }
 
     /// @notice Owner marks a maker verified. Verified makers are shown
@@ -239,13 +588,31 @@ contract ProductRegistry {
     function verifyMaker(address maker) external onlyOwner {
         require(isMaker[maker], "TrueOrigin: maker is not registered");
         require(!isVerifiedMaker[maker], "TrueOrigin: maker already verified");
+        require(!makerDeactivated[maker], "TrueOrigin: maker is deactivated");
         isVerifiedMaker[maker] = true;
+        makerLevel[maker] = LEVEL_VERIFIED;
+        makerVerifiedAt[maker] = uint64(block.timestamp);
         emit MakerVerified(maker, msg.sender);
+    }
+
+    /// @notice v0.4: certify a maker, owner only, after a lab
+    ///         attestation is on file. The lab attestation hash is
+    ///         stored on chain, so the scan page can show that a lab
+    ///         signed for this maker. Only a Verified maker can be
+    ///         certified.
+    function certifyMaker(address maker, bytes32 labAttestationHash) external onlyOwner {
+        require(isMaker[maker], "TrueOrigin: maker is not registered");
+        require(makerLevel[maker] == LEVEL_VERIFIED, "TrueOrigin: maker must be Verified before it can be Certified");
+        require(labAttestationHash != bytes32(0), "TrueOrigin: lab attestation hash is empty");
+        makerLabAttestation[maker] = labAttestationHash;
+        makerLevel[maker] = LEVEL_CERTIFIED;
+        emit MakerCertified(maker, msg.sender, labAttestationHash);
     }
 
     function unverifyMaker(address maker) external onlyOwner {
         require(isVerifiedMaker[maker], "TrueOrigin: maker is not verified");
         isVerifiedMaker[maker] = false;
+        makerLevel[maker] = LEVEL_UNVERIFIED;
         emit MakerUnverified(maker, msg.sender);
     }
 
@@ -255,6 +622,9 @@ contract ProductRegistry {
         isMaker[maker] = true;
         isVerifiedMaker[maker] = true;
         isOpenMaker[maker] = false;
+        makerLevel[maker] = LEVEL_VERIFIED;
+        makerVerifiedAt[maker] = uint64(block.timestamp);
+        _addMakerToList(maker);
         emit MakerAdded(maker, msg.sender);
     }
 
@@ -263,6 +633,7 @@ contract ProductRegistry {
         isMaker[maker] = false;
         isVerifiedMaker[maker] = false;
         isOpenMaker[maker] = false;
+        makerLevel[maker] = LEVEL_UNVERIFIED;
         emit MakerRemoved(maker, msg.sender);
     }
 
@@ -375,6 +746,8 @@ contract ProductRegistry {
         });
         productExists[key] = true;
         batchKeys[batch].push(key);
+        makerProductKeys[msg.sender].push(key);
+        productMakerLevel[key] = makerLevel[msg.sender];
 
         emit ProductRegistered(
             key,
