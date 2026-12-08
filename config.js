@@ -21,8 +21,8 @@ window.TrueOriginConfig = {
     "https://polygon-amoy-bor-rpc.publicnode.com",
     "https://rpc-amoy.polygon.technology"
   ],
-  "relayerUrl": "",
-  "relayerStatus": "built in v0.6, not deployed",
+  "relayerUrl": "https://trueorigin-relayer.trueorigin.workers.dev",
+  "relayerStatus": "deployed live on Cloudflare Workers, v0.8",
   "auditStatus": "unaudited",
   "liveSiteVersion": "0.8",
   "abi": [
