@@ -17,8 +17,70 @@ Each unit has its own unique identity.
 1. The identity is a GS1 Digital Link. It is a web link in the form id.gs1.org with GTIN and serial. Example: id.gs1.org, 01, GTIN, 21, serial.
 2. GTIN identifies the product type. Serial identifies the single unit. No two units share a serial.
 3. The GTIN is 14 digits, with a check digit. The code in `core/identity.js` checks the check digit before it trusts a link.
-4. Serials are generated with crypto random values in the browser. In the producer tool, a batch gets 10 unique serials by default.
+4. Serials are wallet style in v0.2, like a wallet address. Each serial
+   is one string, 24 characters, no separators in storage. The producer
+   tool generates them with `generateWalletSerials` in `core/identity.js`.
+   The full spec is in the section below.
 5. For producers without a GS1 prefix, the architecture allows a free standards shaped fallback identifier in the same pattern, so cost is not a gate. That fallback is not in v0.1, it is a planned addition.
+
+## Wallet style serials, v0.2
+
+A serial is built so it can never run out, and so it can be checked
+locally, before any ledger lookup, the way a wallet address carries
+its own checksum.
+
+1. Company prefix, 4 letters, fixed per company, assigned at maker
+   onboarding, never changes. Example: SUNR for Sunrise Bee Farm,
+   ATLS for Atlas Grove Press.
+2. Product prefix, 4 letters, fixed per product, tied to the GTIN.
+   Example: HONE for honey, OLIV for olive oil.
+3. Random part, 12 characters, picked with crypto random values from
+   the full alphanumeric set, A to Z plus 0 to 9, 36 characters. The
+   set uses every letter and every digit, so the space is as large as
+   it can be for 12 characters. The prefixes are plain letters A to
+   Z.
+4. Checksum, 4 characters, derived from the SHA 256 hash of company
+   prefix plus product prefix plus random part. The first 4 bytes of
+   the hash are mapped into the same 36 character alphanumeric set.
+   A typo, or a forged random part, fails the checksum.
+
+Full structure: 4 company plus 4 product plus 12 random plus 4
+checksum, 24 characters in total.
+
+Any finite serial space can in theory run out, but this one will
+not run out in practice, the same way wallet addresses are finite
+but never run out in practice. The random part alone gives 36 to
+the power 12 combinations, which is 4738381338321616896, about
+4.7 quintillion, per company plus product prefix, about 4 times
+larger than the old 32 character set. A new company prefix, or a
+new product prefix, opens a fresh space of the same size, and the
+random part can be extended to 16 characters later if ever needed,
+which would give 36 to the power 16 combinations. The checksum
+gives 36 to the power 4, or 1,679,616, possible values, so a random
+forgery passes the checksum with odds of about 1 in 1,679,616, and
+a single changed character fails the checksum unless the changed
+serial happens to land on the same checksum.
+
+Worked example 1, honey. Serial SUNRHONELNE9GHGZMTAGR3N2. Company
+SUNR, product HONE, random LNE9GHGZMTAG, checksum R3N2. The
+checksum is the SHA 256 hash of SUNRHONELNE9GHGZMTAG, first 4 bytes
+mapped into the alphanumeric set. Change one character in the
+random part and the checksum no longer matches.
+
+Worked example 2, olive oil. Serial ATLSOLIVBX21TQ998ZA5BYQA.
+Company ATLS, product OLIV, random BX21TQ998ZA5, checksum BYQA.
+Same rule, same check, different company and product, so the two
+serials can never collide.
+
+Old demo serials such as HON2026A001 still work as legacy serials.
+They have no checksum, so they parse as legacy and verify by ledger
+lookup only, not by checksum. New serials from the producer tool
+are wallet style. The contract accepts serial strings up to 32
+characters, stores the keccak256 hash of the full serial, and
+rejects a duplicate serial, so a collision can never be registered
+twice. The contract does not recompute the checksum. The off chain
+registration flow checks the checksum first, in the producer tool
+and in `scripts/register-demo.mjs`, before any transaction is sent.
 
 ## Two codes
 
@@ -85,7 +147,11 @@ Red means the concealed code was already used, the serial was deactivated, the s
 
 ## What v0.2 should add
 
-1. Real signature creation and checking, with maker, lab and regulator keys.
+Done in v0.2: wallet style serials with a checksum, and the
+ProductRegistry contract on Polygon Amoy, which verifies maker
+signatures on chain and holds the public scan count. Still to do:
+
+1. Lab and regulator signing keys, alongside the maker key the contract already checks.
 2. A full concealed code flow, with a code printed inside the pack and a first use record on a public ledger.
 3. A public scan log, so a scan count is global, not local to one browser.
 4. A free fallback identifier for producers without a GS1 prefix.
