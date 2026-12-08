@@ -1,8 +1,14 @@
 // Generate config.js, the single generated config for TrueOrigin.
 //
 // Source of truth is VERSION.json (version, contract address, chain
-// id, relayer URL). The ABI comes from build/ProductRegistry.json,
-// which `npm run compile` regenerates from contracts/.
+// id, relayer URL). The ABI comes from build/ProductRegistry.json
+// plus build/ProductRegistryViews.json, which `npm run compile`
+// regenerates from contracts/. The v0.8 contract split the read
+// only views into ProductRegistryViews, so the single config ABI
+// the pages and the relayer call is the union of both artifacts,
+// registry first, then any view entry whose signature is not
+// already present. The views ABI is also emitted on its own as
+// viewsAbi, for callers that talk to the views contract directly.
 // Run: node scripts/generate-config.mjs
 // Check: node scripts/generate-config.mjs --check
 //   (exits 1 when the committed config.js does not match what this
@@ -22,7 +28,7 @@
 // pages to load config.js and read window.TrueOriginConfig. Until
 // that rewire lands, this file plus VERSION.json are the files to
 // edit, and the inline copies are the files to keep in sync.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
 
 const root = new URL("../", import.meta.url);
 const readJson = (path) =>
@@ -30,12 +36,20 @@ const readJson = (path) =>
 
 const version = readJson("VERSION.json");
 const artifact = readJson("build/ProductRegistry.json");
-// v0.8: reads live on a second contract, ProductRegistryViews, so the
-// config carries its ABI too. `abi` stays the registry ABI on its own
-// (writes plus the small reads writes need); `viewsAbi` is the read
-// only contract. Pages and the relayer call read functions through
-// the views contract and writes through the registry contract.
-const viewsArtifact = readJson("build/ProductRegistryViews.json");
+// v0.8: the read only views live in ProductRegistryViews. The
+// config ABI is the union of both, so the pages and the relayer
+// can call getProduct, getEvents, and the rest through one ABI.
+const viewsPath = new URL("build/ProductRegistryViews.json", root);
+const viewsArtifact = existsSync(viewsPath) ? readJson("build/ProductRegistryViews.json") : { abi: [] };
+const signatureOf = (e) => `${e.type}:${e.name || ""}:${(e.inputs || []).map((i) => i.type).join(",")}`;
+const seen = new Set(artifact.abi.map(signatureOf));
+const unionAbi = [...artifact.abi];
+for (const entry of viewsArtifact.abi) {
+  if (!seen.has(signatureOf(entry))) {
+    seen.add(signatureOf(entry));
+    unionAbi.push(entry);
+  }
+}
 
 const config = {
   version: version.version,
@@ -52,7 +66,7 @@ const config = {
   relayerStatus: version.relayerStatus,
   auditStatus: version.auditStatus,
   liveSiteVersion: version.liveSiteVersion,
-  abi: artifact.abi,
+  abi: unionAbi,
   viewsAbi: viewsArtifact.abi,
 };
 
@@ -60,9 +74,7 @@ const rendered =
   "// TrueOrigin config, GENERATED. Do not edit by hand.\n" +
   "// Regenerate with: node scripts/generate-config.mjs\n" +
   "// Source of truth: VERSION.json (address, chain, relayer URL)\n" +
-  "// plus build/ProductRegistry.json (registry ABI) and\n" +
-  "// build/ProductRegistryViews.json (views ABI), both from\n" +
-  "// `npm run compile`.\n" +
+  "// plus build/ProductRegistry.json (ABI, from `npm run compile`).\n" +
   "// Pages should read window.TrueOriginConfig instead of keeping\n" +
   "// their own copy of the address and ABI. See the header of\n" +
   "// scripts/generate-config.mjs for the copies still to rewire.\n" +
@@ -80,6 +92,6 @@ if (process.argv.includes("--check")) {
 } else {
   writeFileSync(new URL("config.js", root), rendered);
   console.log(
-    `Wrote config.js: contract ${config.contract}, chain ${config.chainId}, ABI entries ${config.abi.length}, views ABI entries ${config.viewsAbi.length}.`
+    `Wrote config.js: contract ${config.contract}, chain ${config.chainId}, ABI entries ${config.abi.length}.`
   );
 }
