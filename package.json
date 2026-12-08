@@ -20,6 +20,8 @@
     "test": "node --test test/test.mjs test/epcis.mjs test/config.mjs test/scan-v08.mjs test/i18n.mjs",
     "test:relayer": "node --test test/relayer.mjs",
     "relayer": "node relayer/server.mjs",
+    "relayer:backup": "node relayer/backup.mjs export",
+    "relayer:keygen": "node relayer/backup.mjs keygen",
     "register-live-test": "node scripts/register-live-test.mjs",
     "register-verify-test": "node scripts/register-verify-test.mjs",
     "vendor": "node scripts/vendor.mjs",
