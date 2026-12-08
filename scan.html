@@ -45,18 +45,34 @@ a{color:#0f3d2e}
 <label style="font-weight:400"><input type="radio" name="scanMode" value="test" style="width:auto"> Test mode, demo data only</label></div>
 <button type="button" onclick="doCheck()">Check this code</button>
 <button type="button" onclick="useDemo()" style="background:#fff;color:#0f3d2e;border:2px solid #0f3d2e;margin-left:8px">Try a demo serial</button>
-<p class="small">Live is the default. A live scan queries the Polygon Amoy contract first. An unknown serial shows Not registered on TrueOrigin, Red. Test mode is demo data only, clearly marked, for trying the page without the chain. Demo serials: HON2026A001 and OLV2026B001 were registered on the v0.2 contract, not on the v0.3 contract, so they show Not registered in Live mode. Use a v0.3 live serial to see a live Green, for example a serial from the producer tool. No app, no account, no token, no wallet to scan.</p>
+<p class="small">Live is the default. A live scan queries the Polygon Amoy contract first. An unknown serial shows Not registered on TrueOrigin, Red. Test mode is demo data only, clearly marked, for trying the page without the chain. Demo serials: HON2026A001 and OLV2026B001 were registered on the v0.2 contract, not on the v0.4 contract, so they show Not registered in Live mode. Use a v0.4 live serial to see a live Green, for example a serial from the producer tool. No app, no account, no token, no wallet to scan.</p>
 </div>
 
 <div id="result"></div>
+
+<div class="card">
+<h2 style="margin-top:0">Report a fake</h2>
+<p class="small">Think a product is fake, or a maker is pretending to be a real company? Tell the TrueOrigin review team. Your report is saved on this device as JSON for now, and you can download it and send it to the review team. No account needed.</p>
+<label for="reportSerial"><strong>Serial or link</strong></label>
+<input id="reportSerial" placeholder="Serial from the label">
+<label for="reportReason" style="display:block;margin-top:12px"><strong>What is wrong</strong></label>
+<input id="reportReason" placeholder="e.g. This jar claims to be Sunrise Bee Farm, but the label looks copied">
+<label for="reportContact" style="display:block;margin-top:12px"><strong>Your contact, optional</strong></label>
+<input id="reportContact" placeholder="Email or phone, optional">
+<button type="button" onclick="submitReport()">Save report on this device</button>
+<button type="button" onclick="downloadReports()" style="background:#fff;color:#0f3d2e;border:2px solid #0f3d2e;margin-left:8px">Download my reports as JSON</button>
+<div id="reportStatus"></div>
+</div>
 
 <div class="card" id="howCard">
 <h2 style="margin-top:0">What the colours mean</h2>
 <p><strong>Green</strong> means first use and signatures check out. On chain, Green means the record exists on Polygon Amoy, the hash matches, and the signature checks out.</p>
 <p><strong>Amber</strong> means the code has been scanned before. The earlier time and place are shown, so you can judge.</p>
 <p><strong>Red</strong> means the concealed code was already used, the serial was deactivated, the signatures do not match, or the serial was not found.</p>
+<h2 style="margin-top:0">Who made this, and are they verified</h2>
+<p>A full Green is only for a Verified or Certified maker. An Unverified maker gets Amber, never Green, even if the chain record itself checks out. A Pending maker gets Amber too. The levels are: 0 Unverified, test only. 1 Pending, evidence submitted, waiting for human review. 2 Verified, business plus GS1 plus domain checked. 3 Certified, Verified plus a lab attestation. A maker deactivated after a claim shows Red, Maker deactivated after a claim. See the public list on the <a href="makers.html">verified makers page</a>.</p>
 <p class="small">Live is the default. The scan page reads the live ProductRegistry contract on Polygon Amoy, using free view calls. An unknown serial shows Not registered on TrueOrigin, Red. Test mode is the only place demo data is used, and it is clearly marked. A public QR alone is not proof. The verdict comes from the unique serial, the signatures, the concealed single use code, and the public scan log together.</p>
-<p><a href="index.html">Back to home</a> | <a href="producer.html">Producer tool</a></p>
+<p><a href="index.html">Back to home</a> | <a href="producer.html">Producer tool</a> | <a href="makers.html">Verified makers</a></p>
 </div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js"></script>
@@ -64,6 +80,32 @@ a{color:#0f3d2e}
 <script src="core/ledger.js"></script>
 <script src="verify.js"></script>
 <script>
+function submitReport() {
+  var serial = document.getElementById("reportSerial").value.trim();
+  var reason = document.getElementById("reportReason").value.trim();
+  var contact = document.getElementById("reportContact").value.trim();
+  var box = document.getElementById("reportStatus");
+  if (!serial || !reason) { box.innerHTML = '<p><strong>Enter the serial and what is wrong first.</strong></p>'; return; }
+  var report = { serial: serial, reason: reason, contact: contact || "", reportedAt: new Date().toISOString(), page: location.href };
+  var saved = [];
+  try { saved = JSON.parse(localStorage.getItem("trueorigin_reports") || "[]"); } catch (e) { saved = []; }
+  saved.push(report);
+  try { localStorage.setItem("trueorigin_reports", JSON.stringify(saved)); } catch (e) { /* storage may be blocked, download still works */ }
+  window.lastReports = saved;
+  box.innerHTML = '<p><strong>Report saved on this device.</strong> ' + saved.length + ' report(s) saved here. Download them as JSON and send them to the TrueOrigin review team. Reports are reviewed by a human, and a proven fake leads to the maker being deactivated and their products showing Red.</p>';
+}
+function downloadReports() {
+  var saved = window.lastReports;
+  if (!saved) {
+    try { saved = JSON.parse(localStorage.getItem("trueorigin_reports") || "[]"); } catch (e) { saved = []; }
+  }
+  if (!saved || !saved.length) { alert("No reports saved on this device yet."); return; }
+  var blob = new Blob([JSON.stringify(saved, null, 2)], { type: "application/json" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "trueorigin-reports.json";
+  a.click();
+}
 function getParam(name) {
   var m = location.search.match(new RegExp("[?&]" + name + "=([^&]+)"));
   return m ? decodeURIComponent(m[1]) : "";
@@ -157,6 +199,21 @@ function renderVerdict(verdict, serial, place) {
       + '<tr><th>Concealed used</th><td>' + (c.concealedUsed ? "Yes" : "No") + '</td></tr>'
       + '<tr><th>Deactivated</th><td>' + (c.deactivated ? "Yes" + (c.deactivatedReason ? ", " + escapeHtml(c.deactivatedReason) : "") : "No") + '</td></tr>'
       + '</table><p class="small">Reads are free view calls. No wallet was used, and no gas was paid. Your scan was not recorded on chain by this page.</p></div>';
+  }
+
+  if ((verdict.source === "chain" || verdict.source === "live") && verdict.chain && typeof verdict.chain.verificationLevel !== "undefined") {
+    var vc = verdict.chain;
+    var vdate = vc.makerVerifiedAt ? new Date(vc.makerVerifiedAt * 1000).toISOString().slice(0, 10) : "Not verified yet";
+    html += '<div class="card"><h2 style="margin-top:0">Maker verification</h2><table>'
+      + '<tr><th>Level</th><td><strong>' + escapeHtml(vc.verificationLabel || "Unverified") + '</strong> (' + vc.verificationLevel + ' of 3)</td></tr>'
+      + '<tr><th>Badge</th><td>' + escapeHtml(vc.verificationBadge || "") + '</td></tr>'
+      + '<tr><th>Company prefix</th><td>' + escapeHtml(vc.makerCompanyPrefix || "Not claimed yet") + '</td></tr>'
+      + '<tr><th>Domain</th><td>' + escapeHtml(vc.makerDomain || "Not given") + '</td></tr>'
+      + '<tr><th>GS1 company prefix</th><td>' + escapeHtml(vc.makerGs1Prefix || "Not given") + '</td></tr>'
+      + '<tr><th>Verified on</th><td>' + escapeHtml(vdate) + '</td></tr>'
+      + '<tr><th>Lab attestation</th><td>' + (vc.makerLabAttestation && vc.makerLabAttestation !== "0x0000000000000000000000000000000000000000000000000000000000000000" ? "On file" : "None") + '</td></tr>'
+      + '<tr><th>Level at registration</th><td>' + (vc.productLevelAtRegistration === null || typeof vc.productLevelAtRegistration === "undefined" ? "Not recorded, v0.3 contract" : vc.productLevelAtRegistration + " (" + escapeHtml(["Unverified", "Pending", "Verified", "Certified"][vc.productLevelAtRegistration] || "Unknown") + ")") + '</td></tr>'
+      + '</table><p class="small">Full Green is only for Verified or Certified makers. Unverified and Pending makers show Amber, never Green. See the full list on the <a href="makers.html">verified makers page</a>.</p></div>';
   }
 
   if (verdict.checksum && verdict.checksum.format === "wallet") {
