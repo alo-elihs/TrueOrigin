@@ -30,7 +30,7 @@ input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #9aa89d;bor
 <main>
 <p style="margin:0;font-weight:700;letter-spacing:1px">TRUEORIGIN</p>
 <h1 class="big">Check if a product is real, in one second.</h1>
-<p class="sub">Every single product gets its own unique identity. Scan the QR code and see if that exact item is real, where it came from, and if its code has been used before.</p>
+<p class="sub">Every single product gets its own unique identity. Pick it up, point your phone at the QR code, and see in seconds if that exact item is real, where it came from, and if its code has been used before. No app, no account, no wallet, no sign in.</p>
 <p><a class="btn" href="scan.html">Scan live</a> <a class="btn btnLight" href="producer.html">Producer tool, live</a></p>
 </main>
 </header>
@@ -61,15 +61,16 @@ input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #9aa89d;bor
 <ol>
 <li><strong>Birth.</strong> A verified maker creates a record for one unit, signs it, and a lab signs its test result.</li>
 <li><strong>Journey.</strong> Each handler scans the code as the unit moves, from farm to packer to shop.</li>
-<li><strong>Scan.</strong> A shopper points a phone camera at the QR code. No app needed.</li>
-<li><strong>Verdict.</strong> One screen shows what it is, where it came from, and if this code has been used before.</li>
+<li><strong>Scan.</strong> A shopper picks up the product and points a phone camera at the QR code. No app, no account, no wallet, no sign in. An answer in seconds.</li>
+<li><strong>Verdict.</strong> One screen shows what it is, where it came from, and if this code has been used before. After opening, a second step checks the concealed code, under the cap for bottles, inside the pack for boxes, under a scratch layer for labels.</li>
 </ol>
 </div>
 
 <div class="card">
-<h2 style="margin-top:0">Two codes, not one</h2>
-<p>The public QR on the outside shows origin, journey, batch, expiry and certificates. The concealed code inside the pack is hidden until the pack is opened. It can be used only once. If anyone tries to use it again, the system flags it.</p>
-<p>A plain QR can be photocopied perfectly. A copied code cannot fake a clean scan history, and it cannot fake the concealed code inside a real pack.</p>
+<h2 style="margin-top:0">Two codes, not one, and two steps, not one</h2>
+<p>Step 1, before you buy: point your phone at the public QR on the outside. It shows origin, journey, batch, expiry and certificates, and whether the maker is verified. Step 2, after you open: check the concealed code, which can be used only once. If anyone tries to use it again, the system flags it.</p>
+<p>Where the concealed code lives depends on the pack. Box: inside the pack, under a seal. Bottle cap, for water, soft drinks and other single exposed products: under the cap, only visible when you open the bottle. Label scratch: on the label, under a scratch layer. Other products keep the box placement, inside the pack under a seal.</p>
+<p>A plain QR can be photocopied perfectly. A copied code cannot fake a clean scan history, and it cannot fake the concealed code inside a real pack, or under a real cap.</p>
 </div>
 
 <div class="card">
@@ -83,9 +84,14 @@ input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #9aa89d;bor
 <p><a href="docs/ARCHITECTURE.md">Read the architecture</a> and <a href="docs/PROPOSAL.md">read the full proposal</a>. Or <a href="https://github.com">start on GitHub</a> when you are ready to contribute.</p>
 </div>
 
-<p class="small">Live on chain, v0.4. Any producer can register a real batch on chain with the producer tool, and shoppers can scan it live. The scan page is Live by default. A full Green is only for a Verified or Certified maker. Unverified makers show Amber, never Green. See the public <a href="makers.html">verified makers list</a>. The v0.4 verified maker system is deployed live on Amoy.</p>
+<div class="card">
+<h2 style="margin-top:0">Free to run, free to scan</h2>
+<p>Zero cost, by design. The site lives free on GitHub Pages, no custom domain needed. The ledger is the Polygon Amoy testnet, free test POL from the faucet, no real money. Consumers scan free, with no app, no account, no token and no wallet. Producers register on Amoy with a wallet and free test POL for gas. A wallet free producer flow, with a relayer paying the gas, is built in v0.6, in <span style="white-space:nowrap">relayer/</span>, and is not deployed yet, so the wallet free path says it is not live until the relayer is deployed. See <a href="docs/RELAYER.md">the relayer guide</a> and <a href="docs/COSTS.md">the measured costs</a>.</p>
+</div>
+
+<p class="small">Live on chain, v0.5. Any producer can register a real batch on chain with the producer tool, choose a pack type, Box, Bottle cap, or Label scratch, and shoppers can scan it live in two steps, public QR first, concealed code after opening. The scan page is Live by default. A full Green is only for a Verified or Certified maker. Unverified makers show Amber, never Green. See the public <a href="makers.html">verified makers list</a>. The v0.4 verified maker system is deployed live on Amoy, contract <a href="https://amoy.polygonscan.com/address/0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9">0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9</a>. v0.5 changes the producer and scan pages only, no new contract.</p>
 </main>
-<footer>TrueOrigin v0.4 live, verified makers, open source, Apache 2.0. Built to run free on GitHub Pages. On chain: Polygon Amoy, contract <a href="https://amoy.polygonscan.com/address/0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9">0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9</a>. <a href="makers.html">Verified makers</a>.</footer>
+<footer>TrueOrigin v0.8 in progress. Live site serves v0.4, contract <a href="https://amoy.polygonscan.com/address/0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9">0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9</a> on Polygon Amoy. Local work is v0.6, relayer built, not deployed. Contract unaudited, testnet only. Open source, Apache 2.0. <a href="TERMS.md">Terms</a> | <a href="PRIVACY.md">Privacy</a> | <a href="makers.html">Verified makers</a>.</footer>
 <script src="core/identity.js"></script>
 <script src="core/ledger.js"></script>
 <script src="verify.js"></script>
