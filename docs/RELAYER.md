@@ -242,9 +242,13 @@ challenge return 401 or 403 with `error: auth-missing`,
 | `POST /submit-verification` | `{ email, evidenceHash, legalName, businessReg, gs1Prefix, domain, auth }`. Submits the evidence hash on chain from the producer wallet. Maker moves to Pending, level 1. Returns `txHash`, `level: 1`. |
 | `POST /claim-prefix` | `{ email, companyPrefix, gs1Prefix, auth }`. Claims the company prefix on chain from the producer wallet. Returns `txHash`, `owner`. Rejects a prefix owned by another maker with 409 `prefix-already-claimed`. |
 | `POST /dispute-prefix` | `{ email, companyPrefix, proofHash, auth }`. Files a dispute claim on chain from the producer wallet, with a hash of trademark and GS1 proof. Returns `txHash`. Resolution is owner only. |
-| `POST /register-batch` | `{ email, makerName, makerLocation, product, gtin, batch, produced, expiry, labResult, companyPrefix, productPrefix, packType, count, mode, domain, auth }`, or `authAddress` plus `authSignature` instead of `auth` when the producer does not exist yet. `mode` is `live` by default, or `test`. Live needs level 2 or 3 and a prefix owned by this maker. Test allows level 0 or 1 and is marked `testOnly: true`. Returns `serials`, `concealedCodes`, `concealedCodeHashes`, `concealed`, `packType`, `placement`, `verdict` (`Green` only for a Live batch from a Verified or Certified maker with its own prefix, otherwise `Amber`), `txHash`, `blockNumber`, `explorerUrl`, `contract`, `makerAddress`, `makerLevel`, and `record`. Expiry accepts unix seconds or a date string like "20 Nov 2028". Count is 1 to 20. |
+| `POST /register-batch` | `{ email, makerName, makerLocation, product, gtin, batch, produced, expiry, labResult, companyPrefix, productPrefix, packType, count, mode, domain, domainToken, labId, labSignature, auth }`, or `authAddress` plus `authSignature` instead of `auth` when the producer does not exist yet. `mode` is `live` by default, or `test`. Live needs level 2 or 3 and a prefix owned by this maker. Test allows level 0 or 1 and is marked `testOnly: true`. Live batches run the automatic verification checks, `runAllChecks` or the free TrueOrigin ID fallback when the producer has no GS1 prefix, before the batch is registered. A failed check rejects the batch with 403 `verification-check-failed` and opens a review queue entry. A manual check does not block an already Verified maker, but it is recorded in the review queue and returned in the response as `verification`. A lab attestation supplied with `labId` and `labSignature` is verified against the lab registry first, and a bad attestation rejects the batch with 403 `lab-attestation-invalid`. Test mode skips the automatic checks and says so in `verification: { ran: false }`. Returns `serials`, `concealedCodes`, `concealedCodeHashes`, `concealed`, `packType`, `placement`, `verdict` (`Green` only for a Live batch from a Verified or Certified maker with its own prefix, otherwise `Amber`), `txHash`, `blockNumber`, `explorerUrl`, `contract`, `makerAddress`, `makerLevel`, `verification`, and `record`. Expiry accepts unix seconds or a date string like "20 Nov 2028". Count is 1 to 20. |
 | `POST /record-scan` | `{ gtin, serial, place }`. Records one scan on chain from the relayer wallet. No auth, it is a shopper action. Rejects a bad checksum serial and an unknown serial. Returns `scanCount`, `txHash`. |
 | `POST /use-concealed` | `{ gtin, serial, code, place, packType }`. Checks the code against the stored hash when the relayer registered the batch, checks the on chain used flag, then records the first use on chain. No auth, it is a shopper action. A wrong code is 400 `concealed-mismatch`, a second use is 409 `already-used`, both before any gas is spent. Returns `status: first-use`, `hashVerified`, `scanCount`, `txHash`. |
+| `POST /review-queue` | v0.8-verify, operator only: `{ operatorKey }`. Lists the review queue, open first, with the maker address, email, evidence hash, automatic checks, and recommendation. Without `RELAYER_OPERATOR_KEY` set, 503 `operator-key-not-configured`. Wrong key, 401 `operator-auth-failed`. |
+| `POST /review-decision` | v0.8-verify, operator only: `{ operatorKey, id, decision, note }`. Decision is `approve`, `reject`, or `reinstate`, and a note is required. Records the decision, the date, and the note, and returns the entry plus the on chain next step for the owner: `verifyMaker` after approve, `unverifyMaker` or `deactivateMaker` after reject, `reactivateMaker` then `verifyMaker` after reinstate. The relayer never verifies a maker itself. |
+| `POST /verify-lab-attestation` | v0.8-verify: `{ labId, makerAddress, signature }`. Verifies a lab attestation signature against the lab registry. Returns `{ valid, labId, labName, reason }`. No key needed, it only reads. |
+| `POST /register-lab` | v0.8-verify, operator only: `{ operatorKey, id, name, country, accreditationBody, accreditationNumber, publicKey }`. Adds a lab to the registry. Add a lab only after a human checked its ISO/IEC 17025 accreditation with the issuing body. The registry starts empty on purpose, no lab is trusted by default. |
 
 Rate limits live in the store, not in memory, so they
 survive a restart and a Worker cold start: 60 requests a
@@ -420,7 +424,16 @@ pages say the relayer is not live yet.
    relayer test wallet private key when asked. It is stored by
    Cloudflare, not in the repo. Then generate a store key,
    `node relayer/backup.mjs keygen`, and set it the same way:
-   `npx wrangler secret put RELAYER_STORE_KEY`.
+   `npx wrangler secret put RELAYER_STORE_KEY`. Then, v0.8-verify:
+   create a free Companies House REST API key at
+   developer.company-information.service.gov.uk, no card, and set
+   it with `npx wrangler secret put COMPANIES_HOUSE_KEY`. It is
+   server side only, never in the browser or in GitHub, and
+   without it the UK registry check is manual, never a pass.
+   Invent a strong random operator key and set it with
+   `npx wrangler secret put RELAYER_OPERATOR_KEY`. It guards the
+   review queue and the lab registry, and is sent in the JSON body
+   as `operatorKey`.
 7. Deploy: `npx wrangler deploy`. The Worker URL is printed,
    like `https://trueorigin-relayer.<your name>.workers.dev`.
 8. Check it: open that URL in a browser. It returns the health
