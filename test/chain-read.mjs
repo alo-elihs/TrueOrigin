@@ -1,11 +1,12 @@
-// Live read test for TrueOrigin on Polygon Amoy, v0.3.
+// Live read test for TrueOrigin on Polygon Amoy, v0.4.
 // Reads only. No wallet, no private key, no gas.
 // Run: node --test test/chain-read.mjs
 // Uses the public RPC first, then the backup RPC, the same order as
 // scan.html. Skips gracefully if neither RPC answers, so a bad network
 // does not look like a broken contract.
-// v0.3: the demo products live on the retired v0.2 contract, so this
-// test now checks the v0.3 live test batch instead.
+// v0.4: the v0.3 live test batch lives on the retired v0.3 contract,
+// so this test now checks the v0.4 contract answers and the v0.3
+// batch is correctly absent from it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -58,48 +59,22 @@ async function connect() {
   return null;
 }
 
-test("live contract answers on Amoy and both demo products verify", async () => {
+test("live v0.4 contract answers on Amoy and the v0.3 batch is not on it", async () => {
   const connected = await connect();
   if (!connected) return;
-  const { provider, url } = connected;
+  const { provider } = connected;
   const contract = new ethers.Contract(CONTRACT, artifact.abi, provider);
+
+  // The v0.4 deployer is a Verified maker, level 2, via addMaker.
+  assert.equal(Number(await contract.makerVerificationLevel(deployment.deployer)), 2, "deployer is Verified on v0.4");
+  assert.equal(await contract.isMaker(deployment.deployer), true, "deployer is a maker on v0.4");
 
   for (const product of examples.products) {
     const serial = product.serials[0].serial;
-    const expectedHash = ethers.keccak256(
-      ethers.toUtf8Bytes(canonicalBirthJson(product, serial))
-    );
     const used = await contract.isSerialUsed(product.gtin, serial);
-    assert.equal(used[0], true, `${serial} must exist on chain via ${url}`);
-    assert.equal(used[1], 0n, `${serial} scan count starts at 0`);
-    assert.equal(used[2], false, `${serial} concealed code unused`);
-
-    const onChain = await contract.getProduct(product.gtin, serial);
-    assert.equal(
-      onChain.productHash,
-      expectedHash,
-      `${serial} on chain hash must equal the canonical off chain hash`
-    );
-    assert.equal(onChain.maker.toLowerCase(), liveTest.maker.toLowerCase(), "maker is the live test maker");
-    assert.equal(onChain.deactivated, false, "demo product is not deactivated");
-
-    const verdict = await contract.verifyProduct(
-      product.gtin,
-      serial,
-      expectedHash
-    );
-    assert.equal(verdict[0], true, "verifyProduct exists");
-    assert.equal(verdict[1], true, "verifyProduct hashMatches");
-    assert.equal(verdict[3], true, "verifyProduct signatureOk");
-    assert.equal(verdict[4], false, "verifyProduct not deactivated");
-    assert.equal(verdict[5], false, "verifyProduct concealed not used");
-
-    const events = await contract.getEvents(product.gtin, serial);
-    assert.equal(
-      events.length,
-      0,
-      "no journey events were stored on chain by register-demo, journey comes from off chain demo data"
-    );
+    assert.equal(used[0], false, `${serial} was registered on v0.3, not on v0.4`);
+    const verdict = await contract.verifyProduct(product.gtin, serial, ethers.ZeroHash);
+    assert.equal(verdict[0], false, "verifyProduct reports v0.3 serial not found on v0.4");
   }
 });
 
