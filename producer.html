@@ -757,8 +757,8 @@ function relayerErrorText(res) {
   if (res && res.error === "prefix-already-claimed") {
     text += " If you are the real company, file a dispute with trademark and GS1 proof, and the owner will resolve it.";
   }
-  if (res && res.error === "producer-not-approved") {
-    text += " A human reviewer must check this producer first, then the operator adds the domain to the relayer allowlist.";
+  if (res && res.error === "domain-mismatch") {
+    text += " A domain is approved automatically only when it matches the maker profile domain on chain, the maker is Verified or Certified, and the automatic checks do not fail.";
   }
   return text;
 }
