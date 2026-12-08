@@ -441,6 +441,12 @@ export function createRelayer(config) {
   // is for tests only: injected lookup functions, so tests never
   // touch the network.
   const companiesHouseKey = (config.companiesHouseKey || "").trim() || null;
+  // v0.9.1: OpenCorporates free token, server side secret only,
+  // never in the browser or in GitHub. Without it the
+  // OpenCorporates path is manual, never a pass. A free token
+  // is at opencorporates.com/api_accounts/new, and setting it
+  // needs the operator, it is not created by the relayer.
+  const openCorporatesToken = (config.openCorporatesToken || "").trim() || null;
   const operatorKey = (config.operatorKey || "").trim() || null;
   const checksOverrides = config.checksOverrides || {};
   // Sync persisted labs into the lab registry, so a lab added
@@ -1002,7 +1008,7 @@ export function createRelayer(config) {
     return null;
   }
 
-  async function runVerificationForBatch({ producer, gtin, domainToken, labId, labSignature, mode }) {
+  async function runVerificationForBatch({ producer, gtin, domainToken, labId, labSignature, mode, vatNumber, lei, usState, ticker }) {
     // Lab attestation, when supplied, must verify against the lab
     // registry before anything else. A bad attestation rejects
     // the batch, because a faked lab result must never earn
@@ -1026,6 +1032,16 @@ export function createRelayer(config) {
       domainToken: domainToken || "",
       brand: producer.name,
       labAttestation,
+      // v0.9.1: optional registry numbers, supplied by the
+      // producer on the batch form. VAT number for an EU maker,
+      // LEI for any company that has one, US state of
+      // incorporation, and stock ticker for a US public company.
+      // All are optional, and a missing one is manual, never a
+      // pass and never a fail on its own.
+      vatNumber: vatNumber || "",
+      lei: lei || "",
+      usState: usState || "",
+      ticker: ticker || "",
     };
     let result;
     if (producer.gs1Prefix) {
@@ -1033,6 +1049,7 @@ export function createRelayer(config) {
       input.gs1CompanyPrefix = producer.gs1Prefix;
       result = await runAllChecks(input, {
         companiesHouseKey,
+        openCorporatesToken,
         fetch: globalThis.fetch,
         gs1Lookup: checksOverrides.gs1Lookup,
         registryLookup: checksOverrides.registryLookup,
@@ -1047,6 +1064,7 @@ export function createRelayer(config) {
       input.gtin = generateFallbackGtin({ companyName: producer.name, businessNumber: producer.businessReg || "", country: producer.country || "" });
       result = await runFallbackChecks(input, {
         companiesHouseKey,
+        openCorporatesToken,
         fetch: globalThis.fetch,
         registryLookup: checksOverrides.registryLookup,
         trademarkResults: checksOverrides.trademarkResults,
@@ -1230,6 +1248,10 @@ export function createRelayer(config) {
         labId: String(body?.labId || ""),
         labSignature: String(body?.labSignature || ""),
         mode,
+        vatNumber: String(body?.vatNumber || ""),
+        lei: String(body?.lei || ""),
+        usState: String(body?.usState || ""),
+        ticker: String(body?.ticker || ""),
       });
       if (!checked.ok) return checked.error;
       verification = checked.verification;
