@@ -50,7 +50,21 @@ a{color:#0f3d2e}
 </div>
 </main>
 <footer style="padding:24px 20px;text-align:center;color:#5a6a60;font-size:14px">TrueOrigin v0.8 in progress. Live site serves v0.4. Contract unaudited, testnet only. <a href="TERMS.md">Terms</a> | <a href="PRIVACY.md">Privacy</a> | <a href="index.html">Home</a>.</footer>
-<script src="https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js"></script>
+<!-- v0.8 CDN fallback. The vendored file is the first choice.
+     When it is missing, the same file loads from the CDN instead,
+     with the same SRI hash, so the page keeps working. -->
+<script>
+window.__trueoriginFallback = function (name) {
+  var cdn = {
+    ethers: ["https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js", "sha384-lApM4ELRuFNT7NgNqnXB2zFWgSDdhVvmnOHov2DPJz/2zuNpZImXBeklFr18ilvi"]
+  }[name];
+  if (!cdn) { return; }
+  var s = document.createElement("script");
+  s.src = cdn[0]; s.integrity = cdn[1]; s.crossOrigin = "anonymous";
+  document.head.appendChild(s);
+};
+</script>
+<script src="vendor/ethers.umd.min.js" integrity="sha384-lApM4ELRuFNT7NgNqnXB2zFWgSDdhVvmnOHov2DPJz/2zuNpZImXBeklFr18ilvi" crossorigin="anonymous" onerror="window.__trueoriginFallback('ethers')"></script>
 <script>
 var CHAIN = {
   address: "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9",
