@@ -6,7 +6,7 @@
     "ganache": "^7.9.2",
     "jsqr": "^1.4.0",
     "qrcode": "^1.5.3",
-    "solc": "^0.8.39"
+    "solc": "0.8.39"
   },
   "license": "Apache-2.0",
   "name": "trueorigin",
@@ -18,7 +18,7 @@
     "generate-config": "node scripts/generate-config.mjs",
     "pretest": "npm run compile",
     "register-demo": "node scripts/register-demo.mjs",
-    "test": "node --test test/test.mjs test/epcis.mjs test/config.mjs test/scan-v08.mjs test/i18n.mjs test/verification.mjs test/relayer.mjs test/contract-v08.mjs test/chain-live.mjs test/chain-read.mjs test/chain-scan.mjs test/chain-verify.mjs",
+    "test": "node --test test/test.mjs test/epcis.mjs test/config.mjs test/scan-v08.mjs test/scan-bare-serial.mjs test/i18n.mjs test/verification.mjs test/relayer.mjs test/contract-v08.mjs test/chain-live.mjs test/chain-read.mjs test/chain-scan.mjs test/chain-verify.mjs",
     "test:relayer": "node --test test/relayer.mjs",
     "test:verification": "node --test test/verification.mjs",
     "relayer": "node relayer/server.mjs",

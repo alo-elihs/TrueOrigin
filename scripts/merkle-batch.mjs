@@ -25,8 +25,18 @@ import { canonicalBirthJson } from "./canonical.mjs";
 
 const Identity = globalThis.TrueOriginIdentity;
 
+// keccak256 over standard ABI encoding (Solidity abi.encode), not the
+// packed encoding. The contract uses abi.encode for productKey,
+// birthMessageHash, and merkleLeaf since the self-audit fix, so the
+// off chain helper must use the same encoding or the hashes will not
+// match on chain. ethers v6 has no solidityKeccak256, so encode first
+// with the default AbiCoder, then hash.
+function keccakAbi(types, values) {
+  return ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(types, values));
+}
+
 export function merkleLeaf(gtin, serial, productHash, batch, expiry) {
-  return ethers.solidityPackedKeccak256(
+  return keccakAbi(
     ["string", "string", "bytes32", "string", "uint64"],
     [gtin, serial, productHash, batch, expiry]
   );
@@ -34,7 +44,9 @@ export function merkleLeaf(gtin, serial, productHash, batch, expiry) {
 
 function hashPair(a, b) {
   const [first, second] = BigInt(a) <= BigInt(b) ? [a, b] : [b, a];
-  return ethers.solidityPackedKeccak256(["bytes32", "bytes32"], [first, second]);
+  // Two fixed 32 byte values encode identically under abi.encode and
+  // abi.encodePacked, so this hash is the same either way.
+  return keccakAbi(["bytes32", "bytes32"], [first, second]);
 }
 
 /// @notice Build a sorted pair merkle tree over hex leaves.

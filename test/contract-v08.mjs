@@ -234,14 +234,33 @@ test("fix 1: a concealed check needs proof of the code, and a wrong code changes
   assert.equal(used[1], 2n);
   assert.equal(used[2], true);
 
-  // Legacy path: a product with no stored hash still uses the flag.
+  // v0.9.2 self-audit fix: the legacy path is gone. A product with
+  // no stored hash cannot be burned through recordScan at all.
   const legacySerial = await Identity.generateWalletSerial("SUNR", "HONE");
   await registerUnit(registry, makerA, HONEY_GTIN, legacySerial, "HON2026A", productHash, EXPIRY);
   assert.equal(await views.hasConcealedCodeHash(HONEY_GTIN, legacySerial), false);
-  const tx3 = await registry.recordScan(HONEY_GTIN, legacySerial, "Paris", true);
-  await tx3.wait();
+  await expectRevert(
+    registry.recordScan.staticCall(HONEY_GTIN, legacySerial, "Paris", true),
+    "ConcealedProofRequired"
+  );
+  await expectRevert(
+    registry.recordScanWithConcealed.staticCall(HONEY_GTIN, legacySerial, "Paris", "A1B2C3D4"),
+    "NoConcealedHash"
+  );
   const legacyUsed = await views.isSerialUsed(HONEY_GTIN, legacySerial);
-  assert.equal(legacyUsed[2], true);
+  assert.equal(legacyUsed[1], 0n, "a refused concealed check must not record a scan");
+  assert.equal(legacyUsed[2], false, "the flag must not be burned without proof");
+  // Migration path: the maker stores the hash afterwards, before
+  // first use, and the concealed check then works with proof.
+  const legacyCode = "A1B2C3D4";
+  const setTx = await registry.connect(makerA).setConcealedCodeHash(HONEY_GTIN, legacySerial, concealedHash(legacySerial, legacyCode));
+  await setTx.wait();
+  assert.equal(await views.hasConcealedCodeHash(HONEY_GTIN, legacySerial), true);
+  const tx3 = await registry.recordScanWithConcealed(HONEY_GTIN, legacySerial, "Paris", legacyCode);
+  await tx3.wait();
+  const legacyUsedAfter = await views.isSerialUsed(HONEY_GTIN, legacySerial);
+  assert.equal(legacyUsedAfter[1], 1n);
+  assert.equal(legacyUsedAfter[2], true);
 });
 
 test("fix 1: setConcealedCodeHash stores a hash after registration, only before first use", async () => {
@@ -265,6 +284,46 @@ test("fix 1: setConcealedCodeHash stores a hash after registration, only before 
   await expectRevert(
     registry.connect(makerA).setConcealedCodeHash.staticCall(HONEY_GTIN, serial, concealedHash(serial, "ZZZZZZZZ")),
     "InvalidState"
+  );
+});
+
+test("v0.9.2: registerBatchWithConcealed stores a hash per unit, and the code proves on chain", async () => {
+  // The two registration flows the producer page and the relayer
+  // use. Before this fix both registered without a hash on chain,
+  // so no concealed check could ever be proved.
+  const { registry, views, makerA } = await setup();
+  await registerMaker(registry, makerA, "Sunrise Bee Farm");
+  const productHash = ethers.keccak256(ethers.toUtf8Bytes("birth record"));
+  const serials = await Identity.generateWalletSerials("SUNR", "HONE", 3);
+  const codes = ["A1B2C3D4", "E5F6G7H8", "I9J0K1L2"];
+  const hashes = serials.map((s, i) => concealedHash(s, codes[i]));
+  const sigs = [];
+  for (const s of serials) sigs.push(await signBirth(registry, makerA, HONEY_GTIN, s, productHash, "HON2026A", EXPIRY));
+  const tx = await registry.connect(makerA).registerBatchWithConcealed(
+    serials.map(() => HONEY_GTIN), serials,
+    serials.map(() => productHash), serials.map(() => "HON2026A"),
+    serials.map(() => EXPIRY), sigs, hashes
+  );
+  await tx.wait();
+  for (let i = 0; i < serials.length; i++) {
+    assert.equal(await views.hasConcealedCodeHash(HONEY_GTIN, serials[i]), true);
+  }
+  await expectRevert(
+    registry.recordScanWithConcealed.staticCall(HONEY_GTIN, serials[0], "Paris", "ZZZZZZZZ"),
+    "ProofMismatch"
+  );
+  const use = await registry.recordScanWithConcealed(HONEY_GTIN, serials[0], "Lagos", codes[0]);
+  await use.wait();
+  const used = await views.isSerialUsed(HONEY_GTIN, serials[0]);
+  assert.equal(used[1], 1n);
+  assert.equal(used[2], true);
+  // A plain recordScan still works, and still cannot burn the flag.
+  const plain = await registry.recordScan(HONEY_GTIN, serials[1], "Paris", false);
+  await plain.wait();
+  assert.equal((await views.isSerialUsed(HONEY_GTIN, serials[1]))[2], false);
+  await expectRevert(
+    registry.recordScan.staticCall(HONEY_GTIN, serials[1], "Paris", true),
+    "ConcealedProofRequired"
   );
 });
 
@@ -348,6 +407,13 @@ test("fix 4: a dispute can be filed twice for the same prefix", async () => {
   await (await registry.connect(owner).approvePrefixClaim("SUNR")).wait();
   const dispute = ethers.keccak256(ethers.toUtf8Bytes("trademark"));
   await (await registry.connect(makerB).claimPrefix("SUNR", dispute)).wait();
+  // v0.9.2 self-audit fix: an open dispute cannot be overwritten.
+  // A second filing while one is open reverts, so the first
+  // claimant cannot lose their dispute silently.
+  await expectRevert(
+    registry.connect(makerC).claimPrefix.staticCall("SUNR", dispute),
+    "InvalidState"
+  );
   await (await registry.connect(owner).disputePrefix("SUNR", true)).wait();
   assert.equal(await views.getPrefixOwner("SUNR"), addr.makerB);
   // The claim is cleared: a third maker can file a new dispute.

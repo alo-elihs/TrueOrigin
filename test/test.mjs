@@ -13,6 +13,13 @@ import { buildMerkleTree, merkleLeaf, verifyMerkleProof } from "../scripts/merkl
 
 const Identity = globalThis.TrueOriginIdentity;
 
+// keccak256 over standard ABI encoding (Solidity abi.encode), not the
+// packed encoding. Same helper as scripts/merkle-batch.mjs, kept local
+// so this file stays independent. See the note there.
+function keccakAbi(types, values) {
+  return ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(types, values));
+}
+
 // Mirror of ProductRegistry.validateGtin and core/identity.js.
 function validateGtin(gtin) {
   if (typeof gtin !== "string" || gtin.length !== 14) return false;
@@ -44,7 +51,7 @@ test("GTIN check digit rejects a wrong digit, a short code, and a letter", () =>
 
 test("product key is unique per GTIN plus serial", () => {
   const key = (gtin, serial) =>
-    ethers.solidityPackedKeccak256(["string", "string"], [gtin, serial]);
+    keccakAbi(["string", "string"], [gtin, serial]);
   const honey001 = key(HONEY_GTIN, "HON2026A001");
   assert.equal(honey001, key(HONEY_GTIN, "HON2026A001"));
   assert.notEqual(honey001, key(HONEY_GTIN, "HON2026A002"));
@@ -72,7 +79,7 @@ test("birth message signature recovers to the maker wallet", async () => {
   const contractAddress = "0x0000000000000000000000000000000000000001";
   const productHash = ethers.keccak256(ethers.toUtf8Bytes("demo birth record"));
   const expiry = 1861920000; // 20 Nov 2028
-  const messageHash = ethers.solidityPackedKeccak256(
+  const messageHash = keccakAbi(
     ["string", "string", "bytes32", "string", "uint64", "address", "uint256"],
     [HONEY_GTIN, "HON2026A001", productHash, "HON2026A", expiry, contractAddress, 80002]
   );
@@ -84,7 +91,7 @@ test("birth message signature recovers to the maker wallet", async () => {
 test("birth message hash binds the chain and the contract, so it cannot replay", () => {
   const productHash = ethers.keccak256(ethers.toUtf8Bytes("demo birth record"));
   const hashFor = (chainId, contractAddress) =>
-    ethers.solidityPackedKeccak256(
+    keccakAbi(
       ["string", "string", "bytes32", "string", "uint64", "address", "uint256"],
       [HONEY_GTIN, "HON2026A001", productHash, "HON2026A", 1861920000, contractAddress, chainId]
     );
@@ -386,7 +393,7 @@ test("merkle leaf matches the on chain leaf rule", () => {
     "HON2026A",
     1861920000
   );
-  const expected = ethers.solidityPackedKeccak256(
+  const expected = keccakAbi(
     ["string", "string", "bytes32", "string", "uint64"],
     [HONEY_GTIN, "SUNRHONELNE9GHGZMTAGR3N2", ethers.keccak256(ethers.toUtf8Bytes("birth record")), "HON2026A", 1861920000]
   );

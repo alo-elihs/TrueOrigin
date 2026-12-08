@@ -263,6 +263,7 @@ var CHAIN = {
     "function isVerifiedMaker(address maker) view returns (bool)",
     "function birthMessageHash(string gtin, string serial, bytes32 productHash, string batch, uint64 expiry) view returns (bytes32)",
     "function registerBatch(string[] gtins, string[] serials, bytes32[] productHashes, string[] batches, uint64[] expiries, bytes[] signatures) external returns (bytes32[])",
+    "function registerBatchWithConcealed(string[] gtins, string[] serials, bytes32[] productHashes, string[] batches, uint64[] expiries, bytes[] signatures, bytes32[] concealedCodeHashes) external returns (bytes32[])",
     "function getProduct(string gtin, string serial) view returns (tuple(string gtin, string serial, bytes32 serialHash, bytes32 productHash, address maker, string batch, uint64 expiry, uint64 registeredAt, bool deactivated, string deactivatedReason, bool concealedUsed, uint256 scanCount, bytes signature, address signer))",
     "function makerVerificationLevel(address maker) view returns (uint8)",
     "function getMakerVerification(address maker) view returns (uint8 level, bytes32 evidenceHash, uint64 verifiedAt, bytes32 labAttestationHash, bool deactivated)",
@@ -594,7 +595,17 @@ async function generateAndRegister() {
       signatures.push(signature);
     }
     status.innerHTML = '<p>Registering ' + serials.length + ' units on chain in one batch transaction. Confirm in your wallet…</p>';
-    var tx = await connectedContract.registerBatch(gtins, serials, hashes, batches, expiries, signatures);
+    /* v0.9.2 self-audit fix: register with the concealed code hashes
+       on chain, not only in the downloaded record. Before this fix
+       the wallet flow called registerBatch, so no hash was stored on
+       chain and a concealed check could only use the legacy
+       recordScan flag path, which let a stranger burn the flag with
+       no proof. That path is gone now: a concealed check must prove
+       the code against the stored hash. Identity returns plain hex,
+       no 0x prefix, and ethers needs the 0x prefix for a bytes32,
+       so prefix each hash here. The downloaded record keeps the
+       plain hex form. */
+    var tx = await connectedContract.registerBatchWithConcealed(gtins, serials, hashes, batches, expiries, signatures, concealedHashes.map(function (h) { return h.indexOf("0x") === 0 ? h : "0x" + h; }));
     status.innerHTML = '<p>Transaction sent: <a class="mono" href="' + CHAIN.explorer + '/tx/' + tx.hash + '">' + escapeHtml(tx.hash) + '</a><br>Waiting for confirmation…</p>';
     var receipt = await tx.wait();
     lastTx = { hash: tx.hash, block: receipt.blockNumber, contract: CHAIN.address };

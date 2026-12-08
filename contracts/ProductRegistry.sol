@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-pragma solidity ^0.8.20;
+pragma solidity 0.8.39;
 
 /// @title TrueOrigin ProductRegistry
 /// @notice On chain registry for TrueOrigin v0.8, Polygon Amoy testnet.
 /// @dev v0.8 fixes the audit findings against v0.4. The decisions are
 ///      documented in contracts/README.md. Summary:
-///      1. recordScan: a concealed check now needs proof of knowledge
+///      1. recordScan: a concealed check needs proof of knowledge
 ///         of the concealed code. recordScanWithConcealed verifies
 ///         sha256(serial "|" code) against the hash stored at
-///         registration. The old recordScan concealed flag still works
-///         only for products with no stored hash (legacy path).
+///         registration. Since v0.9.2 there is no legacy path any
+///         more: recordScan with concealedCheck true always reverts
+///         with ConcealedProofRequired, even for a product with no
+///         stored hash, because a flag must never be burned without
+///         proof. Registration flows store the hash on chain with
+///         registerProductWithConcealed or
+///         registerBatchWithConcealed, and a unit registered without
+///         one can still get a hash later with setConcealedCodeHash,
+///         before first use.
 ///      2. verifyMaker requires level Pending plus a non-zero evidence
 ///         hash. addMaker no longer instantly verifies: it only works
 ///         while bootstrapMode is on, a test only flag the owner
@@ -50,8 +57,11 @@ pragma solidity ^0.8.20;
 ///      the maker address as well, because a batch string alone cannot
 ///      tell two makers apart. claimCompanyPrefix keeps its signature
 ///      but now files a pending request instead of granting the prefix.
-///      recordScan keeps its signature; a concealed check on a product
-///      with a stored concealed hash must use recordScanWithConcealed.
+///      recordScan keeps its signature; a concealed check must use
+///      recordScanWithConcealed with the 8 character code. The
+///      legacy recordScan concealed flag for products with no stored
+///      hash was removed in v0.9.2: it let a stranger burn the flag
+///      with no proof.
 ///      The verification level is exposed by makerVerificationLevel
 ///      and getMakerVerification, not by changing makerInfo. Only the
 ///      hash of an evidence pack goes on chain, never the files.
@@ -407,12 +417,18 @@ contract ProductRegistry {
     /// @notice Lookup key for a unit. Matches the off chain identity:
     ///         GTIN plus serial, hashed together. The serial itself is
     ///         also stored as its own hash, see serialHash.
+    /// @dev Self-audit fix, unreleased: abi.encode, not abi.encodePacked,
+    ///      so two different (gtin, serial) pairs can never collide by
+    ///      concatenation. This changes every product key, so it only
+    ///      takes effect on the next deploy. The live v0.8 contract
+    ///      still uses abi.encodePacked, and its serials stay readable
+    ///      on that contract, see TrueOriginDirectory.
     function productKey(string memory gtin, string memory serial)
         public
         pure
         returns (bytes32)
     {
-        return keccak256(abi.encodePacked(gtin, serial));
+        return keccak256(abi.encode(gtin, serial));
     }
 
     /// @notice keccak256 of the full serial string. The contract stores
@@ -429,6 +445,12 @@ contract ProductRegistry {
     ///         signature cannot be replayed on another contract or chain.
     ///         Off chain, sign this hash with ethers:
     ///         wallet.signMessage(ethers.getBytes(messageHash)).
+    /// @dev Self-audit fix, unreleased: abi.encode, not abi.encodePacked,
+    ///      same reason as productKey. The off chain helpers in
+    ///      scripts/merkle-batch.mjs, scripts/register-demo.mjs,
+    ///      relayer/handler.mjs, and the tests use the keccakAbi
+    ///      helper with the same types: standard ABI encoding,
+    ///      then keccak256.
     function birthMessageHash(
         string memory gtin,
         string memory serial,
@@ -438,7 +460,7 @@ contract ProductRegistry {
     ) public view returns (bytes32) {
         return
             keccak256(
-                abi.encodePacked(
+                abi.encode(
                     gtin,
                     serial,
                     productHash_,
@@ -673,7 +695,13 @@ contract ProductRegistry {
         if (!(current != address(0))) revert NotFound();
         if (!(current != msg.sender)) revert InvalidState();
         PrefixClaim storage claim = prefixClaims[companyPrefix];
-        if (claim.resolved && claim.claimant == address(0)) revert InvalidState();
+        // v0.9.2 self-audit fix: an open dispute cannot be
+        // overwritten. Before this fix, filing a second dispute
+        // while one was open silently replaced the first claim,
+        // so the first claimant lost their dispute with no trace.
+        // The claim is deleted when it is resolved, so a dispute
+        // filed after a resolution is still allowed.
+        if (claim.claimant != address(0)) revert InvalidState();
         prefixClaims[companyPrefix] = PrefixClaim({
             claimant: msg.sender,
             proofHash: proofHash,
@@ -1046,6 +1074,9 @@ contract ProductRegistry {
     /// @notice v0.8: leaf for one unit in a merkle batch. The leaf binds
     ///         the GTIN, serial, product hash, batch, and expiry, so a
     ///         proof cannot be reused for a different unit.
+    /// @dev Self-audit fix, unreleased: abi.encode, not abi.encodePacked,
+    ///      same reason as productKey. scripts/merkle-batch.mjs uses
+    ///      the keccakAbi helper with the same types.
     function merkleLeaf(
         string memory gtin,
         string memory serial,
@@ -1053,7 +1084,7 @@ contract ProductRegistry {
         string memory batch,
         uint64 expiry
     ) public pure returns (bytes32) {
-        return keccak256(abi.encodePacked(gtin, serial, productHash_, batch, expiry));
+        return keccak256(abi.encode(gtin, serial, productHash_, batch, expiry));
     }
 
     /// @notice v0.8: sorted pair merkle proof check, the same rule as
@@ -1184,12 +1215,23 @@ contract ProductRegistry {
     ///         has no wallet and no account. In the live scan page this
     ///         call is made by a relayer or batched, so the shopper still
     ///         scans free.
-    /// @dev v0.8: a concealed check here only sets the flag when NO
-    ///         concealed code hash is stored for the unit, the legacy
-    ///         path. When a hash is stored, this call reverts for
-    ///         concealedCheck true: the code must be proved with
-    ///         recordScanWithConcealed, so nobody can burn the concealed
-    ///         flag or inflate the count without knowing the code.
+    /// @dev v0.9.2 self-audit fix: the legacy branch is gone. A
+    ///         concealed check here always reverts with
+    ///         ConcealedProofRequired, even when no concealed code hash
+    ///         is stored for the unit. Before this fix, a product with
+    ///         no stored hash let any stranger burn the concealed flag
+    ///         with no proof, just by passing concealedCheck true, and
+    ///         both registration flows, the producer page wallet flow
+    ///         and the relayer, registered without storing a hash on
+    ///         chain, so the hole was reachable for every new product.
+    ///         Registration now stores the hash on chain, and a
+    ///         concealed check must prove the code with
+    ///         recordScanWithConcealed. A unit registered before the
+    ///         fix, with no hash, can still get one from its maker with
+    ///         setConcealedCodeHash, before first use. Until then its
+    ///         concealed code cannot be checked, and the scan page says
+    ///         so instead of treating it as a first use. A plain scan,
+    ///         concealedCheck false, is unchanged.
     function recordScan(
         string memory gtin,
         string memory serial,
@@ -1201,12 +1243,7 @@ contract ProductRegistry {
         Product storage product = products[key];
         bool alreadyUsed = false;
         if (concealedCheck) {
-            if (!(product.concealedCodeHash == bytes32(0))) revert ConcealedProofRequired();
-            if (product.concealedUsed) {
-                alreadyUsed = true;
-            } else {
-                product.concealedUsed = true;
-            }
+            revert ConcealedProofRequired();
         }
         product.scanCount += 1;
         emit ScanRecorded(

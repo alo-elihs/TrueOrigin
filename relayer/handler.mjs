@@ -59,9 +59,10 @@
 //   calls verifyMaker on the producer wallet address.
 // - recordScan is permissionless, so the relayer wallet itself
 //   sends scan and concealed use transactions. A concealed use
-//   is checked against the stored code hash first, then the
-//   on chain concealedUsed flag, so a second use is rejected
-//   before any gas is spent.
+//   is checked against the stored code hash first, then proved
+//   on chain with recordScanWithConcealed, so a second use is
+//   rejected before any gas is spent, and a unit with no stored
+//   hash cannot be checked at all.
 //
 // Security limits, read docs/RELAYER.md before deploying:
 // - AUTH, v0.8. An email address alone proves nothing. Every
@@ -141,6 +142,14 @@ import { canonicalBirthJson } from "../scripts/canonical.mjs";
 import { runAllChecks, runFallbackChecks, generateFallbackGtin } from "../verification/checks.mjs";
 import { verifyLabAttestation, registerLab, getLab, listLabs, LAB_REGISTRY } from "../verification/labs.mjs";
 
+// keccak256 over standard ABI encoding (Solidity abi.encode), not the
+// packed encoding. Same helper as scripts/merkle-batch.mjs, kept local
+// so this file stays independent and worker-safe: it must not import
+// scripts/merkle-batch.mjs, which reads node:fs. See the note there.
+function keccakAbi(types, values) {
+  return ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(types, values));
+}
+
 const Identity = globalThis.TrueOriginIdentity;
 
 export const CHAIN_ID = 80002;
@@ -149,7 +158,7 @@ export const CONTRACT_ADDRESS_DEFAULT =
 export const VIEWS_ADDRESS_DEFAULT =
   "0x18e018F13884f6eaaE01ac2b44ac3e2affffEfF1";
 export const EXPLORER = "https://amoy.polygonscan.com";
-export const RELAYER_VERSION = "0.9.1";
+export const RELAYER_VERSION = "0.9.3";
 
 // CORS allowlist. The TrueOrigin site origin, plus localhost
 // for local testing. Configurable with RELAYER_ALLOWED_ORIGINS,
@@ -270,6 +279,11 @@ export function createStore() {
     producers: new Map(),
     // serial -> SHA 256 hex of serial + "|" + concealed code
     concealedHashes: new Map(),
+    // serial -> GTIN it was registered under. A bare serial
+    // carries no GTIN, and the contract is keyed by GTIN plus
+    // serial, so the scan page asks the relayer first, with
+    // POST /resolve-serial, before it tries a chain lookup.
+    serialGtins: new Map(),
     // serials whose concealed code the relayer already used on chain
     usedConcealed: new Set(),
     // Persistent rate limits, v0.8: key -> [unix ms hits].
@@ -323,6 +337,7 @@ export function serializeStore(store) {
   return JSON.stringify({
     producers: Array.from(store.producers.entries()),
     concealedHashes: Array.from(store.concealedHashes.entries()),
+    serialGtins: Array.from(store.serialGtins?.entries() || []),
     usedConcealed: Array.from(store.usedConcealed),
     rateLimits,
     spend: store.spend || { day: "", wei: "0" },
@@ -339,6 +354,7 @@ export function deserializeStore(text) {
   const data = JSON.parse(text);
   store.producers = new Map(data.producers || []);
   store.concealedHashes = new Map(data.concealedHashes || []);
+  store.serialGtins = new Map(data.serialGtins || []);
   store.usedConcealed = new Set(data.usedConcealed || []);
   // v0.6 stores have none of these fields, they default empty.
   store.rateLimits = new Map(data.rateLimits || []);
@@ -428,6 +444,7 @@ export function createRelayer(config) {
     throw new Error(`dailySpendCapPol must be a POL amount like "1.0", got ${dailySpendCapPol}.`);
   }
 
+  if (!store.serialGtins) store.serialGtins = new Map();
   if (!store.rateLimits) store.rateLimits = new Map();
   if (!store.authNonces) store.authNonces = new Map();
   if (!store.spend) store.spend = { day: "", wei: "0" };
@@ -1334,7 +1351,7 @@ export function createRelayer(config) {
       const serial = serials[i];
       const json = canonicalBirthJson(productInfo, serial);
       const productHash = ethers.keccak256(ethers.toUtf8Bytes(json));
-      const messageHash = ethers.solidityPackedKeccak256(
+      const messageHash = keccakAbi(
         ["string", "string", "bytes32", "string", "uint64", "address", "uint256"],
         [gtin, serial, productHash, batch, expiry.unix, contractAddress, CHAIN_ID]
       );
@@ -1346,6 +1363,16 @@ export function createRelayer(config) {
         batch,
         expiry: expiry.unix,
         signature,
+        // v0.9.2 self-audit fix: the hash goes on chain with the
+        // batch, so a concealed check can be proved against it.
+        // Before this fix the hash lived only in the relayer
+        // store, and the concealed check burned the flag with no
+        // proof through the legacy recordScan path. Identity
+        // returns plain hex, no 0x prefix, and ethers needs the
+        // 0x prefix for a bytes32, so prefix it here. The store
+        // keeps the plain hex form, which verifyConcealedCode
+        // compares against.
+        concealedCodeHash: concealedHashes[i].startsWith("0x") ? concealedHashes[i] : "0x" + concealedHashes[i],
       });
       // Duplicate guard, before any gas is spent.
       const used = await chain.isSerialUsed(gtin, serial);
@@ -1356,12 +1383,15 @@ export function createRelayer(config) {
 
     let receipt;
     try {
-      receipt = await chain.registerBatch(wallet, units);
+      receipt = await chain.registerBatchWithConcealed(wallet, units);
     } catch (e) {
       return fail(502, "batch-registration-failed", e?.message || "Batch registration failed on chain.");
     }
     for (let i = 0; i < serials.length; i++) {
       store.concealedHashes.set(serials[i], concealedHashes[i]);
+      // A bare serial carries no GTIN, so record which GTIN
+      // each serial was registered under, for /resolve-serial.
+      store.serialGtins.set(serials[i], gtin);
     }
     store.dirty = true;
 
@@ -1495,11 +1525,14 @@ export function createRelayer(config) {
     if (used.concealedUsed || store.usedConcealed.has(serial)) {
       return fail(409, "already-used", "This concealed code was already used. A genuine unopened pack shows First use. This one has been used before, so do not trust it as new.");
     }
-    // When the relayer registered this batch it stored the code
-    // hash. Verify the entered code against it. When the batch
-    // was registered through a wallet instead, the relayer has
-    // no hash, so the code is checked by format only and the
-    // on chain used flag is the proof, and the response says so.
+    // The chain is the source of truth for used state and for the
+    // concealed code hash. A second use is rejected before any gas
+    // is spent. Since v0.9.2 the contract is also the authority on
+    // the code itself: recordScanWithConcealed checks
+    // sha256(serial "|" code) against the hash stored on chain, so
+    // a wrong code, or a unit with no stored hash, reverts and
+    // changes nothing. The relayer store hash below is only a fast
+    // pre-check, so a wrong code never spends gas.
     let hashVerified = null;
     const expectedHash = store.concealedHashes.get(serial);
     if (expectedHash) {
@@ -1509,12 +1542,35 @@ export function createRelayer(config) {
       }
       hashVerified = true;
     } else {
-      hashVerified = false;
+      // No local hash: the batch may have been registered through
+      // a wallet, which stores the hash on chain since v0.9.2.
+      // Ask the chain whether a hash is stored there. When there
+      // is none, the code cannot be checked at all: do not treat
+      // it as a first use, and say so plainly. The maker can store
+      // the hash with setConcealedCodeHash before first use, from
+      // the confidential code list for the batch.
+      let hasHash;
+      try {
+        hasHash = await chain.hasConcealedCodeHash(gtin, serial);
+      } catch (e) {
+        return fail(502, "chain-read-failed", e?.message || "Could not read the chain.");
+      }
+      if (!hasHash) {
+        return fail(409, "no-concealed-hash", "This unit was registered without a concealed code hash on chain, so the code cannot be checked. Do not treat it as a first use. Ask the maker to store the hash for this serial, or check the public QR again when the record is published.");
+      }
+      hashVerified = true;
     }
     let receipt;
     try {
-      receipt = await chain.recordScan(gtin, serial, place, true);
+      receipt = await chain.recordScanWithConcealed(gtin, serial, place, code);
     } catch (e) {
+      const message = String(e?.message || e);
+      if (message.includes("NoConcealedHash")) {
+        return fail(409, "no-concealed-hash", "This unit was registered without a concealed code hash on chain, so the code cannot be checked. Do not treat it as a first use. Ask the maker to store the hash for this serial, or check the public QR again when the record is published.");
+      }
+      if (message.includes("ProofMismatch")) {
+        return fail(400, "concealed-mismatch", "The code you entered does not match the code recorded for this serial. Check the code and try again. If it still fails, the product may be fake.");
+      }
       return fail(502, "concealed-record-failed", e?.message || "Concealed use recording failed on chain.");
     }
     if (receipt.concealedAlreadyUsed) {
@@ -1528,9 +1584,7 @@ export function createRelayer(config) {
       scanCount: receipt.scanCount,
       txHash: receipt.hash,
       explorerUrl: explorerTx(receipt.hash),
-      note: hashVerified
-        ? "Concealed code checks out, and its first use is now recorded on chain, so any other shopper will see Already used."
-        : "Concealed code format checks out and its first use is now recorded on chain. The relayer had no stored hash for this serial, so the code was not verified by hash, only by the on chain used flag.",
+      note: "Concealed code checks out against the hash stored on chain, and its first use is now recorded on chain, so any other shopper will see Already used.",
     });
   }
 
@@ -1607,6 +1661,32 @@ export function createRelayer(config) {
     store.labs.set(entry.id, entry);
     store.dirty = true;
     return ok({ lab: entry, note: "Lab added to the registry. Add a lab only after a human checked its ISO/IEC 17025 accreditation with the issuing body." });
+  }
+
+  /* Serial to GTIN resolution, v0.9.3. POST /resolve-serial
+     answers the scan page, which only has a bare serial when
+     a shopper typed it or tapped a bare serial button. The
+     contract is keyed by GTIN plus serial, so the page needs
+     the GTIN before it can query the chain. This endpoint
+     only knows serials this relayer registered, in
+     store.serialGtins. A serial it does not know is a 404,
+     never a guess, and the scan page then tries the serials
+     the site itself published, or tells the shopper plainly
+     to add the GTIN. No auth, no gas, read only. */
+  function handleResolveSerial(body) {
+    const serial = String(body?.serial || "").trim().toUpperCase();
+    if (!serial) {
+      return fail(400, "missing-serial", "Send a serial in the serial field.");
+    }
+    const formatError = checkSerialFormat(serial);
+    if (formatError) {
+      return fail(400, "invalid-serial", formatError);
+    }
+    const gtin = store.serialGtins.get(serial);
+    if (!gtin) {
+      return fail(404, "serial-not-found", "This relayer does not know that serial. It was not registered through this relayer, so no GTIN can be resolved for it here. Try the serials the site published, or add the GTIN from the full QR link.");
+    }
+    return ok({ ok: true, serial, gtin, source: "relayer" });
   }
 
   /* Free record hosting, v0.9. POST /publish-record stores a
@@ -1718,7 +1798,8 @@ export function createRelayer(config) {
     if (clean === "/verify-lab-attestation") return handleVerifyLab(body);
     if (clean === "/register-lab") return handleRegisterLab(body);
     if (clean === "/publish-record") return handlePublishRecord(body);
-    return fail(404, "not-found", `No relayer endpoint at ${clean}. Endpoints are /register-maker, /auth-challenge, /bind-auth, /submit-verification, /claim-prefix, /dispute-prefix, /register-batch, /record-scan, /use-concealed, /review-queue, /review-decision, /verify-lab-attestation, /register-lab, and /publish-record.`);
+    if (clean === "/resolve-serial") return handleResolveSerial(body);
+    return fail(404, "not-found", `No relayer endpoint at ${clean}. Endpoints are /register-maker, /auth-challenge, /bind-auth, /submit-verification, /claim-prefix, /dispute-prefix, /register-batch, /record-scan, /use-concealed, /review-queue, /review-decision, /verify-lab-attestation, /register-lab, /publish-record, and /resolve-serial.`);
   }
 
   return {

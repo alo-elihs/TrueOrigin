@@ -675,7 +675,7 @@ The maker signs one message per unit. The message is:
 keccak256(gtin, serial, productHash, batch, expiry, contract, chainId)
 ```
 
-packed exactly as Solidity `abi.encodePacked` packs it, with chain
+packed exactly as Solidity `abi.encode` encodes it, with chain
 id 80002 and the deployed contract address inside. The signature is
 made with `signMessage`, which adds the Ethereum signed message
 prefix, and the contract recovers the signer with `ecrecover` and
@@ -684,8 +684,14 @@ one chain cannot be replayed on another, because the contract
 address and the chain id are part of the message.
 
 The off chain helper for this is in `test/test.mjs` and in
-`scripts/register-demo.mjs`. Both use the same packing, so a
-signature made off chain verifies on chain.
+`scripts/register-demo.mjs`. Both use the same encoding, so a
+signature made off chain verifies on chain. The encoding used to
+be `abi.encodePacked`; the self-audit changed it to `abi.encode`
+because packed encoding can collide when two strings sit next to
+each other. That change alters every birth message hash, product
+key, and merkle leaf, so it only takes effect on the next deploy.
+The live v0.8 contract still uses `abi.encodePacked`, and its
+serials stay readable on that contract.
 
 ## Security notes
 

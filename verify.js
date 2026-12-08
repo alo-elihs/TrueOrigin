@@ -540,6 +540,49 @@
   function relayerClaimPrefix(body) {
     return relayerPost("/claim-prefix", body);
   }
+  function relayerResolveSerial(serial) {
+    return relayerPost("/resolve-serial", { serial: serial });
+  }
+
+  /* Serials the site itself published, with the GTIN they were
+     registered under. A bare serial carries no GTIN, and the
+     contract is keyed by GTIN plus serial, so a bare serial
+     cannot be looked up on chain without one. These are the
+     published examples only, never a guess: the serial below
+     was verified on chain, GTIN 09506000134352, batch
+     TSTE2026A, block 54929744. Any other serial must resolve
+     through the relayer, which knows the GTIN of every batch
+     it registered, or the shopper must supply the GTIN. */
+  var KNOWN_LIVE_SERIALS = {
+    "TSTEHONEPVB06A96IBR31JMN": "09506000134352"
+  };
+  /* Resolve a bare serial to its GTIN. First the relayer, when
+     it is set, because it knows every batch it registered.
+     Then the published known serials above. Returns the GTIN
+     string, or null when no GTIN can be found. Never guesses
+     a GTIN, and never claims the chain could not be reached
+     when the chain was never queried. opts, for tests only:
+     { resolveGtin } is a function taking the serial and
+     returning a GTIN string or null, used instead of the
+     relayer and the known map. */
+  async function resolveGtin(serial, opts) {
+    serial = String(serial || "").trim().toUpperCase();
+    if (!serial) { return null; }
+    if (opts && typeof opts.resolveGtin === "function") {
+      try {
+        var injected = await opts.resolveGtin(serial);
+        if (injected) { return String(injected).trim(); }
+      } catch (e) { /* fall through to the relayer and the known map */ }
+    }
+    if (relayerUrl) {
+      try {
+        var res = await relayerResolveSerial(serial);
+        if (res && res.ok && res.gtin) { return String(res.gtin).trim(); }
+      } catch (e) { /* fall through to the known map */ }
+    }
+    if (KNOWN_LIVE_SERIALS[serial]) { return KNOWN_LIVE_SERIALS[serial]; }
+    return null;
+  }
 
   /* Concealed code check, v0.5, fixed v0.8. Local only, in this
      browser. The producer record holds the SHA 256 hash of serial
@@ -844,6 +887,12 @@
 
     var found = findProduct(serial);
     var useGtin = gtin || (found ? found.product.gtin : null);
+    if (!useGtin) {
+      /* A bare serial carries no GTIN. Resolve it first, through
+         the relayer, then through the serials this site published,
+         before any chain call, so the chain is actually queried. */
+      useGtin = await resolveGtin(serial, opts);
+    }
 
     function demoFallback(note, chainAvailable) {
       var v = verdictFor(serial, place, { now: nowMs });
@@ -859,7 +908,27 @@
     }
 
     if (!useGtin) {
-      return demoFallback("No GTIN was supplied, and this serial is not in the demo data, so the chain cannot be queried. A chain lookup needs GTIN plus serial. Showing demo data only.", false);
+      /* No GTIN could be found for this serial, so the chain
+         was never queried. Say exactly that, in plain words.
+         Never say the chain could not be reached, and never
+         fall back to demo data as if it were a verdict: a
+         serial alone does not say which product it is. */
+      return {
+        level: "red",
+        title: "GTIN missing",
+        detail: "This serial alone does not say which product it is. A chain lookup needs the GTIN as well as the serial. Enter the full QR link, for example https://id.gs1.org/01/09506000134352/21/" + serial + ", or add the GTIN in the GTIN box on the scan page. This is not a verdict about the product, the chain was not checked.",
+        product: null,
+        scans: [],
+        signatureOk: false,
+        source: "gtin-missing",
+        chainAvailable: false,
+        chainError: "gtin-missing",
+        chainNotice: "GTIN missing: this serial alone does not say which product it is.",
+        chain: null,
+        checksum: checksum,
+        gtin: null,
+        serial: serial
+      };
     }
     var ethersLib = (opts && opts.ethersLib) || getEthers();
     if (!ethersLib) {
@@ -1073,6 +1142,13 @@
       v.source = "live";
       return v;
     }
+    /* A missing GTIN passes through as its own verdict too.
+       The chain was never queried, so it must never be
+       reported as Chain could not be reached. */
+    if (v.source === "gtin-missing") {
+      v.source = "live";
+      return v;
+    }
     var notice = v.chainNotice || "";
     if (v.chainAvailable && notice.indexOf("not registered") >= 0) {
       return {
@@ -1154,6 +1230,9 @@
     relayerRegisterBatch: relayerRegisterBatch,
     relayerRegisterMaker: relayerRegisterMaker,
     relayerSubmitVerification: relayerSubmitVerification,
-    relayerClaimPrefix: relayerClaimPrefix
+    relayerClaimPrefix: relayerClaimPrefix,
+    relayerResolveSerial: relayerResolveSerial,
+    resolveGtin: resolveGtin,
+    knownLiveSerials: KNOWN_LIVE_SERIALS
   };
 })(typeof window !== "undefined" ? window : globalThis);

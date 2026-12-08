@@ -6,14 +6,37 @@ Fake food, fake drugs, fake drinks, fake seeds and fake luxury goods are a globa
 
 TrueOrigin works worldwide, in every country. It uses GS1, the global system for product identity. A maker in any country can register a product and a shopper in any other country can scan it. There is no country limit. The demo honey starts in Nigeria and is sold in London. The demo olive oil starts in Morocco. A product from any other country would work the same way.
 
+## Name note
+
+The name TrueOrigin clashes with an existing company in the same
+field, Onyx Vietnam at trueorigin.info, which sells a TrueOrigin
+anti counterfeit label and claims TrueOrigin as a globally
+protected trademark. A rename to ScanGenuine was prepared locally
+on 8 December 2026 and then reverted the same day at Abass request,
+so the name stays TrueOrigin. The trademark clash is unresolved:
+get a proper trademark clearance search before spending on
+branding or a domain. The GitHub repo is alo-elihs/TrueOrigin,
+the live site is https://alo-elihs.github.io/TrueOrigin/, the
+live contracts on Polygon Amoy are unchanged, old serials stay
+readable on the old contract, and the live relayer URL is
+https://trueorigin-relayer.trueorigin.workers.dev. Two protocol
+strings keep the name on purpose, because makers already published
+them: the DNS proof token `trueorigin-verify=` and the
+verification path `trueorigin-free-id`.
+
 ## Version status, read this first
 
-v0.9 is live. The live contract is v0.8, at
+v0.9.1 is live. The live contract is v0.8, at
 `0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7` on Polygon Amoy,
 chain id 80002, with views at
 `0x18e018F13884f6eaaE01ac2b44ac3e2affffEfF1` and the directory at
-`0x18AAC3dD7f1b4703042AEE002660dFE989ccfA34`. The live site serves
-v0.9, and the relayer is live at
+`0x18AAC3dD7f1b4703042AEE002660dFE989ccfA34`. v0.9.2 is local only
+and unreleased: the self-audit fixes
+in `docs/SELF-AUDIT.md`, including the removal of the legacy
+recordScan concealed flag path. A rename to ScanGenuine was
+prepared and then reverted the same day, so the name stays
+TrueOrigin. The live site serves
+v0.9.1, and the relayer is live at
 `https://trueorigin-relayer.trueorigin.workers.dev`, with
 automatic domain approval and a real Companies House key. The
 single source of truth for the version, the contract address, the
@@ -21,8 +44,8 @@ chain id, and the relayer URL is `VERSION.json`; the generated
 `config.js` carries the address plus the full ABI. See
 `docs/BLOCKCHAIN.md`.
 
-The contract is unaudited and testnet only. Do not deploy it to
-mainnet. Costs are measured in `docs/COSTS.md`: a 3 unit batch is
+The contract is self-audited only, not independently audited, and
+testnet only. Do not deploy it to mainnet. Costs are measured in `docs/COSTS.md`: a 3 unit batch is
 about $0.031 on Polygon mainnet at 275 gwei and POL $0.061,
 dated 8 December 2026, all figures estimates. Terms of use are in
 `TERMS.md`, the privacy policy in `PRIVACY.md`. A scan place is a

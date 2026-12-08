@@ -6,11 +6,19 @@
 // Run: node --test test/relayer.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unlink } from "node:fs/promises";
 import { ethers } from "ethers";
+
+// keccak256 over standard ABI encoding (Solidity abi.encode), not the
+// packed encoding. Same helper as scripts/merkle-batch.mjs, kept local
+// so this file stays independent. See the note there.
+function keccakAbi(types, values) {
+  return ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(types, values));
+}
 import {
   createRelayer,
   createStore,
@@ -145,7 +153,7 @@ function createMockChain() {
       // Verify every signature recovers to the producer wallet,
       // exactly like the contract does.
       for (const u of units) {
-        const messageHash = ethers.solidityPackedKeccak256(
+        const messageHash = keccakAbi(
           ["string", "string", "bytes32", "string", "uint64", "address", "uint256"],
           [u.gtin, u.serial, u.productHash, u.batch, u.expiry, CONTRACT_ADDRESS_DEFAULT, 80002]
         );
@@ -153,22 +161,61 @@ function createMockChain() {
         assert.equal(recovered, wallet.address, "batch signature must recover to the producer wallet");
         const key = u.gtin + "|" + u.serial;
         assert.equal(state.products.has(key), false, "serial already registered");
-        state.products.set(key, { scanCount: 0, concealedUsed: false, maker: wallet.address });
+        state.products.set(key, { scanCount: 0, concealedUsed: false, maker: wallet.address, concealedCodeHash: null });
       }
       state.batchCalls.push({ maker: wallet.address, count: units.length });
       return { hash: "0xbatch000000000000000000000000000000000000000000000000000000000001", blockNumber: 123 };
+    },
+    async registerBatchWithConcealed(wallet, units) {
+      // Same as registerBatch, but the concealed code hash is
+      // stored on chain with each unit, as the v0.9.2 contract
+      // does. The handler only calls this one now.
+      for (const u of units) {
+        const messageHash = keccakAbi(
+          ["string", "string", "bytes32", "string", "uint64", "address", "uint256"],
+          [u.gtin, u.serial, u.productHash, u.batch, u.expiry, CONTRACT_ADDRESS_DEFAULT, 80002]
+        );
+        const recovered = ethers.verifyMessage(ethers.getBytes(messageHash), u.signature);
+        assert.equal(recovered, wallet.address, "batch signature must recover to the producer wallet");
+        const key = u.gtin + "|" + u.serial;
+        assert.equal(state.products.has(key), false, "serial already registered");
+        assert.ok(u.concealedCodeHash, "a concealed batch must carry a hash per unit");
+        state.products.set(key, { scanCount: 0, concealedUsed: false, maker: wallet.address, concealedCodeHash: u.concealedCodeHash });
+      }
+      state.batchCalls.push({ maker: wallet.address, count: units.length });
+      return { hash: "0xbatch000000000000000000000000000000000000000000000000000000000001", blockNumber: 123 };
+    },
+    async hasConcealedCodeHash(gtin, serial) {
+      const p = state.products.get(gtin + "|" + serial);
+      return !!p?.concealedCodeHash;
     },
     async recordScan(gtin, serial, place, concealedCheck) {
       const key = gtin + "|" + serial;
       const p = state.products.get(key);
       if (!p) throw new Error("TrueOrigin: product is not registered");
-      let alreadyUsed = false;
-      if (concealedCheck) {
-        if (p.concealedUsed) alreadyUsed = true;
-        else p.concealedUsed = true;
-      }
+      // v0.9.2: mirrors the contract. A concealed check through
+      // recordScan always reverts now, even with no stored hash.
+      // The legacy flag path is gone.
+      if (concealedCheck) throw new Error("ConcealedProofRequired");
       p.scanCount += 1;
       state.scanCalls.push({ gtin, serial, place, concealedCheck });
+      return { hash: "0xscan000000000000000000000000000000000000000000000000000000000001", scanCount: p.scanCount, concealedAlreadyUsed: false };
+    },
+    async recordScanWithConcealed(gtin, serial, place, code) {
+      // Mirrors the contract: sha256(serial "|" code) against the
+      // hash stored at registration. No hash, or a wrong code,
+      // reverts and changes nothing.
+      const key = gtin + "|" + serial;
+      const p = state.products.get(key);
+      if (!p) throw new Error("TrueOrigin: product is not registered");
+      if (!p.concealedCodeHash) throw new Error("NoConcealedHash");
+      const hash = "0x" + createHash("sha256").update(serial + "|" + code).digest("hex");
+      const stored = String(p.concealedCodeHash).toLowerCase().replace(/^0x/, "");
+      if (hash.toLowerCase().replace(/^0x/, "") !== stored) throw new Error("ProofMismatch");
+      const alreadyUsed = p.concealedUsed;
+      if (!alreadyUsed) p.concealedUsed = true;
+      p.scanCount += 1;
+      state.scanCalls.push({ gtin, serial, place, concealedCheck: true });
       return { hash: "0xscan000000000000000000000000000000000000000000000000000000000001", scanCount: p.scanCount, concealedAlreadyUsed: alreadyUsed };
     },
   };
@@ -256,7 +303,7 @@ test("health endpoint returns the relayer identity, contract, and spend cap", as
   assert.equal(res.status, 200);
   assert.equal(res.json.ok, true);
   assert.equal(res.json.service, "trueorigin-relayer");
-  assert.equal(res.json.version, "0.9.1");
+  assert.equal(res.json.version, "0.9.3");
   assert.equal(res.json.chainId, 80002);
   assert.equal(res.json.contract, CONTRACT_ADDRESS_DEFAULT);
   assert.equal(res.json.authRequired, true);
@@ -587,6 +634,58 @@ test("use-concealed rejects a wrong code, records a right code on chain, and rej
   assert.equal(second.status, 409);
   assert.equal(second.json.error, "already-used");
   assert.equal(chain.state.scanCalls.length, 1, "a duplicate use must not spend gas");
+});
+
+test("use-concealed refuses a unit registered without a concealed hash on chain", async () => {
+  // v0.9.2: the legacy recordScan flag path is gone. A unit with no
+  // stored hash cannot be checked at all, and the check must not
+  // burn the flag or spend gas.
+  const { relayer, chain } = makeRelayer();
+  const serial = await Identity.generateWalletSerial("SUNR", "HONE");
+  chain.state.products.set(HONEY_GTIN + "|" + serial, { scanCount: 0, concealedUsed: false, maker: "0x2222222222222222222222222222222222222222", concealedCodeHash: null });
+  const res = await call(relayer, "POST", "/use-concealed", {
+    gtin: HONEY_GTIN, serial, code: "A1B2C3D4", place: "Lagos, Nigeria", packType: "box",
+  });
+  assert.equal(res.status, 409);
+  assert.equal(res.json.error, "no-concealed-hash");
+  assert.equal(chain.state.scanCalls.length, 0, "a refused check must not spend gas");
+  const used = await chain.isSerialUsed(HONEY_GTIN, serial);
+  assert.equal(used.concealedUsed, false, "the flag must not be burned without proof");
+});
+
+test("use-concealed verifies a wallet registered batch against the on chain hash, with no relayer store entry", async () => {
+  // v0.9.2: a batch registered through a wallet stores its hash on
+  // chain since the producer page switched to
+  // registerBatchWithConcealed. The relayer has no local copy, so
+  // the contract is the authority: a wrong code reverts there, and
+  // a right code records first use.
+  const { relayer, chain } = makeRelayer();
+  const wallet = ethers.Wallet.createRandom();
+  const serial = await Identity.generateWalletSerial("SUNR", "HONE");
+  const code = "A1B2C3D4";
+  const concealedCodeHash = "0x" + createHash("sha256").update(serial + "|" + code).digest("hex");
+  const productHash = ethers.keccak256(ethers.toUtf8Bytes("birth record"));
+  const expiry = 1861920000;
+  const messageHash = keccakAbi(
+    ["string", "string", "bytes32", "string", "uint64", "address", "uint256"],
+    [HONEY_GTIN, serial, productHash, "HON2026A", expiry, CONTRACT_ADDRESS_DEFAULT, 80002]
+  );
+  const signature = await wallet.signMessage(ethers.getBytes(messageHash));
+  await chain.registerBatchWithConcealed(wallet, [{
+    gtin: HONEY_GTIN, serial, productHash, batch: "HON2026A", expiry, signature, concealedCodeHash,
+  }]);
+  const wrong = await call(relayer, "POST", "/use-concealed", {
+    gtin: HONEY_GTIN, serial, code: "ZZZZZZZZ", place: "Lagos, Nigeria", packType: "box",
+  });
+  assert.equal(wrong.status, 400);
+  assert.equal(wrong.json.error, "concealed-mismatch");
+  const first = await call(relayer, "POST", "/use-concealed", {
+    gtin: HONEY_GTIN, serial, code, place: "Lagos, Nigeria", packType: "box",
+  });
+  assert.equal(first.status, 200);
+  assert.equal(first.json.status, "first-use");
+  assert.equal(first.json.hashVerified, true);
+  assert.equal(first.json.scanCount, 1);
 });
 
 test("concealed attempts are rate limited per serial", async () => {
@@ -1357,4 +1456,36 @@ test("v0.9: register-batch rejects every new pack type list error, and accepts a
   const good = await authed(relayer, "/register-batch", batchBody("packs@sunrisebee.example", { packType: "sachet", domainToken: "TO-TESTTOKEN" }), wallet, "packs@sunrisebee.example");
   assert.equal(good.status, 200, JSON.stringify(good.json));
   assert.equal(good.json.packType, "sachet");
+});
+
+test("v0.9.3: /resolve-serial returns the GTIN for a batch this relayer registered, and 404 for an unknown serial", async () => {
+  const { relayer, chain } = makeRelayer({ approvedDomains: [], checksOverrides: PASS_OVERRIDES });
+  const { wallet } = await setupLiveMaker(relayer, chain, {
+    name: "Sunrise Bee Farm", email: "resolve@sunrisebee.example", domain: "sunrisebee.example",
+    companyPrefix: "SUNR", gs1Prefix: "9506000", businessReg: "12345678", country: "GB",
+  });
+  const batch = await authed(relayer, "/register-batch", batchBody("resolve@sunrisebee.example", { mode: "test", domainToken: "TO-TESTTOKEN" }), wallet, "resolve@sunrisebee.example");
+  assert.equal(batch.status, 200, JSON.stringify(batch.json));
+  const serial = batch.json.serials[0];
+  const found = await call(relayer, "POST", "/resolve-serial", { serial });
+  assert.equal(found.status, 200, JSON.stringify(found.json));
+  assert.equal(found.json.gtin, HONEY_GTIN);
+  assert.equal(found.json.serial, serial);
+  const unknown = await call(relayer, "POST", "/resolve-serial", { serial: "ZZZZZZZZZZZZZZZZZZZZZZZZ" });
+  assert.equal(unknown.status, 404);
+  assert.equal(unknown.json.error, "serial-not-found");
+  const bad = await call(relayer, "POST", "/resolve-serial", { serial: "bad!" });
+  assert.equal(bad.status, 400);
+  assert.equal(bad.json.error, "invalid-serial");
+});
+
+test("v0.9.3: serial to GTIN mapping survives a store roundtrip", async () => {
+  const { relayer } = makeRelayer({ approvedDomains: [] });
+  relayer.store.serialGtins.set("TSTEHONEPVB06A96IBR31JMN", HONEY_GTIN);
+  const reloaded = deserializeStore(serializeStore(relayer.store));
+  assert.equal(reloaded.serialGtins.get("TSTEHONEPVB06A96IBR31JMN"), HONEY_GTIN);
+  const relayer2 = createRelayer({ chain: createMockChain(), store: reloaded, approvedDomains: [] });
+  const found = await call(relayer2, "POST", "/resolve-serial", { serial: "TSTEHONEPVB06A96IBR31JMN" });
+  assert.equal(found.status, 200);
+  assert.equal(found.json.gtin, HONEY_GTIN);
 });

@@ -18,7 +18,9 @@ export const VIEWS_ADDRESS_DEFAULT =
 export const RELAYER_ABI = [
   "function registerMaker(string name) external",
   "function registerBatch(string[] gtins, string[] serials, bytes32[] productHashes, string[] batches, uint64[] expiries, bytes[] signatures) external returns (bytes32[])",
+  "function registerBatchWithConcealed(string[] gtins, string[] serials, bytes32[] productHashes, string[] batches, uint64[] expiries, bytes[] signatures, bytes32[] concealedCodeHashes) external returns (bytes32[])",
   "function recordScan(string gtin, string serial, string place, bool concealedCheck) external returns (uint256)",
+  "function recordScanWithConcealed(string gtin, string serial, string place, string code) external returns (uint256)",
   "function requestVerification(bytes32 evidenceHash, string legalName, string businessReg, string gs1Prefix, string domain, string email) external",
   "function claimCompanyPrefix(string companyPrefix, string gs1Prefix, bytes32 domainProofHash, bytes32 gs1ProofHash) external",
   "function claimPrefix(string companyPrefix, bytes32 proofHash) external",
@@ -26,6 +28,7 @@ export const RELAYER_ABI = [
 ];
 export const VIEWS_ABI = [
   "function isSerialUsed(string gtin, string serial) view returns (bool exists, uint256 scanCount, bool concealedUsed)",
+  "function hasConcealedCodeHash(string gtin, string serial) view returns (bool)",
   "function makerVerificationLevel(address maker) view returns (uint8)",
   "function getMakerVerification(address maker) view returns (uint8 level, bytes32 evidenceHash, uint64 verifiedAt, bytes32 labAttestationHash, bool deactivated)",
   "function getMakerProfile(address maker) view returns (string companyPrefix, string domain, string gs1Prefix, string businessReg)",
@@ -74,6 +77,9 @@ export function createLiveChain({ rpcUrl, privateKey, contractAddress, viewsCont
     async isSerialUsed(gtin, serial) {
       const r = await viewsContract.isSerialUsed(gtin, serial);
       return { exists: r[0], scanCount: Number(r[1]), concealedUsed: r[2] };
+    },
+    async hasConcealedCodeHash(gtin, serial) {
+      return await viewsContract.hasConcealedCodeHash(gtin, serial);
     },
     async getPrefixOwner(companyPrefix) {
       return await viewsContract.getPrefixOwner(companyPrefix);
@@ -136,6 +142,25 @@ export function createLiveChain({ rpcUrl, privateKey, contractAddress, viewsCont
       const receipt = await tx.wait();
       return { hash: tx.hash, blockNumber: receipt.blockNumber };
     },
+    async registerBatchWithConcealed(wallet, units) {
+      // v0.9.2 self-audit fix: store the concealed code hash on
+      // chain at registration, so a concealed check can be proved
+      // against it. The plain registerBatch above stays for
+      // backwards compatibility, but the relayer never uses it.
+      const signer = wallet.connect(provider);
+      const c = new ethers.Contract(address, RELAYER_ABI, signer);
+      const tx = await c.registerBatchWithConcealed(
+        units.map((u) => u.gtin),
+        units.map((u) => u.serial),
+        units.map((u) => u.productHash),
+        units.map((u) => u.batch),
+        units.map((u) => u.expiry),
+        units.map((u) => u.signature),
+        units.map((u) => u.concealedCodeHash)
+      );
+      const receipt = await tx.wait();
+      return { hash: tx.hash, blockNumber: receipt.blockNumber };
+    },
     async recordScan(gtin, serial, place, concealedCheck) {
       // Capture the used flag before the call, because after a
       // first concealed use the flag is true, and that must not
@@ -153,6 +178,22 @@ export function createLiveChain({ rpcUrl, privateKey, contractAddress, viewsCont
         blockNumber: receipt.blockNumber,
         scanCount: Number(after[1]),
         concealedAlreadyUsed: !!before[2] && !!concealedCheck,
+      };
+    },
+    async recordScanWithConcealed(gtin, serial, place, code) {
+      // v0.9.2 self-audit fix: the only way to burn a concealed
+      // flag. The contract checks sha256(serial "|" code) against
+      // the hash stored on chain, so a wrong code or a unit with
+      // no stored hash reverts and changes nothing.
+      const before = await viewsContract.isSerialUsed(gtin, serial);
+      const tx = await relayerContract.recordScanWithConcealed(gtin, serial, place || "", code);
+      const receipt = await tx.wait();
+      const after = await viewsContract.isSerialUsed(gtin, serial);
+      return {
+        hash: tx.hash,
+        blockNumber: receipt.blockNumber,
+        scanCount: Number(after[1]),
+        concealedAlreadyUsed: !!before[2],
       };
     },
   };

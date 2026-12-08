@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-pragma solidity ^0.8.20;
+pragma solidity 0.8.39;
 
 /// @title TrueOrigin ProductRegistryViews
 /// @notice Read only views for the TrueOrigin ProductRegistry, v0.8.
@@ -385,8 +385,11 @@ contract ProductRegistryViews {
     }
 
     /// @notice v0.8: whether a concealed code hash is stored for one
-    ///         unit. When false, a concealed check can only use the
-    ///         legacy flag path in recordScan.
+    ///         unit. When false, a concealed check cannot be proved:
+    ///         since v0.9.2 recordScan with concealedCheck true always
+    ///         reverts, and recordScanWithConcealed reverts with
+    ///         NoConcealedHash. The maker can still store a hash with
+    ///         setConcealedCodeHash, before first use.
     function hasConcealedCodeHash(string memory gtin, string memory serial)
         external
         view

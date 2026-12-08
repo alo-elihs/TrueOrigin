@@ -46,6 +46,9 @@ a{color:#0f3d2e}
 <div id="cameraStatus"><p class="small">Your camera stays on this device. Nothing is uploaded. If your browser does not support camera scanning, use the manual box below instead.</p></div>
 <label for="codeInput"><strong data-i18n="typeCode">Or type or paste a code</strong></label>
 <input id="codeInput" placeholder="TSTEHONEPVB06A96IBR31JMN or https://id.gs1.org/01/09506000134352/21/TSTEHONEPVB06A96IBR31JMN">
+<label for="gtinInput" style="display:block;margin-top:12px"><strong>GTIN, 14 digits, optional</strong></label>
+<input id="gtinInput" placeholder="09506000134352" inputmode="numeric" maxlength="14">
+<p class="small">A full QR link carries the GTIN with it, so you can leave this blank. A bare serial alone does not say which product it is: the relayer resolves it when it registered that batch, and the site knows the serials it published, otherwise add the GTIN here. Without a GTIN the page says GTIN missing, never Chain could not be reached, because the chain was never queried.</p>
 <label for="placeInput" style="display:block;margin-top:12px"><strong data-i18n="placeLabel">Your approximate place, optional</strong></label>
 <input id="placeInput" placeholder="Paris, France">
 <div style="margin-top:12px"><strong>Mode</strong><br>
@@ -387,8 +390,13 @@ function getMode() {
 function useDemo() {
   var radios = document.getElementsByName("scanMode");
   for (var i = 0; i < radios.length; i++) { radios[i].checked = (radios[i].value === "live"); }
-  document.getElementById("codeInput").value = "TSTEHONEPVB06A96IBR31JMN";
-  checkCode("TSTEHONEPVB06A96IBR31JMN", document.getElementById("placeInput").value.trim());
+  /* Full GS1 Digital Link, not a bare serial: the link carries
+     the GTIN with it, so the chain lookup has what it needs.
+     A bare serial alone does not say which product it is. */
+  var link = "https://id.gs1.org/01/09506000134352/21/TSTEHONEPVB06A96IBR31JMN";
+  document.getElementById("codeInput").value = link;
+  document.getElementById("gtinInput").value = "09506000134352";
+  checkCode(link, document.getElementById("placeInput").value.trim());
 }
 async function checkCode(input, place) {
   var parsed = TrueOriginIdentity.parseDigitalLink(input);
@@ -398,15 +406,19 @@ async function checkCode(input, place) {
     return;
   }
   var serial = parsed.serial.toUpperCase();
+  /* The GTIN comes from the link first, then from the GTIN box
+     on this page. A bare serial is resolved in verify.js, through
+     the relayer, then through the serials this site published. */
+  var gtin = parsed.gtin || document.getElementById("gtinInput").value.trim();
   var mode = getMode();
-  window.lastCheckedGtin = parsed.gtin || "";
+  window.lastCheckedGtin = gtin || "";
   box.innerHTML = '<div class="card"><p><strong>Checking Polygon Amoy…</strong></p><p class="small">' + (mode === "live" ? "Live mode: reading the live contract. An unknown serial shows Not registered on TrueOrigin." : "Test mode: demo data only, clearly marked.") + '</p></div>';
   var verdict;
   try {
-    verdict = mode === "live" ? await TrueOriginVerify.verdictLive(serial, parsed.gtin, place) : await TrueOriginVerify.verdictOnChain(serial, parsed.gtin, place);
+    verdict = mode === "live" ? await TrueOriginVerify.verdictLive(serial, gtin, place) : await TrueOriginVerify.verdictOnChain(serial, gtin, place);
   } catch (e) {
     if (mode === "live") {
-      verdict = { level: "red", title: "Chain could not be reached", detail: "The live check failed (" + (e && e.message ? e.message : "unknown error") + "). This is not a verdict about the product, the chain was not checked.", product: null, scans: [], signatureOk: false, source: "live", chainAvailable: false, chainError: e.message, chainNotice: e.message, chain: null, checksum: null, gtin: parsed.gtin, serial: serial };
+      verdict = { level: "red", title: "Chain could not be reached", detail: "The live check failed (" + (e && e.message ? e.message : "unknown error") + "). This is not a verdict about the product, the chain was not checked.", product: null, scans: [], signatureOk: false, source: "live", chainAvailable: false, chainError: e.message, chainNotice: e.message, chain: null, checksum: null, gtin: gtin, serial: serial };
     } else {
       verdict = TrueOriginVerify.verdictFor(serial, place);
       verdict.source = "demo";
@@ -415,7 +427,7 @@ async function checkCode(input, place) {
       verdict.chainNotice = verdict.chainError;
       verdict.chain = null;
       verdict.checksum = null;
-      verdict.gtin = parsed.gtin;
+      verdict.gtin = gtin;
       verdict.serial = serial;
     }
   }
@@ -431,7 +443,7 @@ async function checkCode(input, place) {
      wait for this. The relayer pays the test gas, the shopper
      pays nothing and needs no wallet. */
   if (mode === "live" && verdict.source === "live" && verdict.chain && window.TrueOriginVerify.relayerConfigured()) {
-    TrueOriginVerify.relayerRecordScan(parsed.gtin, serial, place).then(function (r) {
+    TrueOriginVerify.relayerRecordScan(verdict.gtin || gtin, serial, place).then(function (r) {
       var note = document.getElementById("relayerScanNote");
       if (!note) { return; }
       if (r && r.ok) {
@@ -595,6 +607,13 @@ initLanguage();
 var initial = getParam("code");
 if (initial) {
   document.getElementById("codeInput").value = initial;
+  /* A full GS1 Digital Link carries its GTIN: prefill the GTIN
+     box so the shopper sees it, and so a bare serial typed
+     after it does not reuse a stale GTIN from a previous link. */
+  var initialParsed = TrueOriginIdentity.parseDigitalLink(initial);
+  if (initialParsed && initialParsed.gtin) {
+    document.getElementById("gtinInput").value = initialParsed.gtin;
+  }
   checkCode(initial, "");
 }
 </script>

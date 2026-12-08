@@ -22,6 +22,13 @@ const Identity = globalThis.TrueOriginIdentity;
 
 const AMOY_CHAIN_ID = 80002n;
 
+// keccak256 over standard ABI encoding (Solidity abi.encode), not the
+// packed encoding. Same helper as scripts/merkle-batch.mjs, kept local
+// so this file stays independent. See the note there.
+function keccakAbi(types, values) {
+  return ethers.keccak256(ethers.AbiCoder.defaultAbiCoder().encode(types, values));
+}
+
 function loadEnv(path) {
   const env = {};
   const text = readFileSync(path, "utf8");
@@ -82,7 +89,7 @@ for (const product of examples.products) {
   const json = canonicalBirthJson(product, serial);
   const productHash = ethers.keccak256(ethers.toUtf8Bytes(json));
   const expiry = Math.floor(Date.parse(product.expiry) / 1000);
-  const messageHash = ethers.solidityPackedKeccak256(
+  const messageHash = keccakAbi(
     ["string", "string", "bytes32", "string", "uint64", "address", "uint256"],
     [product.gtin, serial, productHash, product.batch, expiry, contractAddress, AMOY_CHAIN_ID]
   );

@@ -1,8 +1,11 @@
 # Contracts
 
 TrueOrigin on chain registry for v0.8, Polygon Amoy testnet, chain id
-80002. No external dependencies. Solidity ^0.8.20. ECDSA recovery is
-implemented inline with `ecrecover`.
+80002. No external dependencies. Solidity 0.8.39, pinned exactly in
+all three contracts and in package.json, so every build uses the
+same compiler. The pragma was ^0.8.20 before the self-audit fix;
+Slither flagged that range because it allows compilers with known
+bugs. ECDSA recovery is implemented inline with `ecrecover`.
 
 Full setup, faucet, deploy, and scan notes are in
 [`docs/BLOCKCHAIN.md`](../docs/BLOCKCHAIN.md).
@@ -44,13 +47,19 @@ the views contract reads through.
    `setConcealedCodeHash`. A concealed check must then go through
    `recordScanWithConcealed` with the 8 character code, and the
    contract verifies the hash before marking anything used. A wrong
-   code reverts and changes nothing. The old `recordScan` with
-   `concealedCheck` true still works only for products with no
-   stored hash, the legacy path, and reverts when a hash is stored,
-   directing the caller to `recordScanWithConcealed`. The relayer
-   must switch its concealed flow to `recordScanWithConcealed` once
-   it stores hashes on chain; until then its existing `recordScan`
-   calls keep working.
+   code reverts and changes nothing. Since v0.9.2 there is no legacy
+   path left: `recordScan` with `concealedCheck` true always reverts
+   with `ConcealedProofRequired`, even for a product with no stored
+   hash. Before that fix it burned the flag with no proof for
+   hash-less products, and both registration flows registered
+   without storing a hash on chain, so the hole was reachable for
+   every new product. The producer page wallet flow and the relayer
+   now both store the hash on chain at registration, with
+   `registerBatchWithConcealed`, and the relayer concealed flow
+   calls `recordScanWithConcealed` with the code. A unit registered
+   before the fix can still get a hash from its maker with
+   `setConcealedCodeHash`, before first use; until then its
+   concealed code cannot be checked.
 2. **verifyMaker.** It now requires level Pending plus a non-zero
    evidence hash. A maker that never submitted evidence cannot be
    verified. `addMaker` no longer instantly verifies: it only works
@@ -74,6 +83,10 @@ the views contract reads through.
    and be verified on the same terms.
 4. **Disputes.** `disputePrefix` deletes the claim struct on
    resolution, so a second dispute can be filed for the same prefix.
+   Since v0.9.2 `claimPrefix` also refuses to overwrite an open
+   dispute: before that fix a second filing while one was open
+   silently replaced the first claim, so the first claimant lost
+   their dispute with no trace.
 5. **Batch scope.** Batches are keyed by maker plus batch.
    `deactivateBatch` and `getBatchKeys` now take the maker address,
    so a batch recall can no longer touch another maker products

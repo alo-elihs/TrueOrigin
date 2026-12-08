@@ -124,7 +124,7 @@ export function openCorporatesJurisdiction(country, usState) {
   return code.toLowerCase();
 }
 
-export const SEC_EDGAR_USER_AGENT = "TrueOrigin/0.8.1 (haybgold@gmail.com)";
+export const SEC_EDGAR_USER_AGENT = "TrueOrigin/0.9.2 (haybgold@gmail.com)";
 
 // Verification levels, same as the v0.4 contract. This module only
 // recommends a level, it never writes one on chain.
