@@ -78,24 +78,151 @@ guide, endpoints, and security limits are in
 claim before it can pay for a batch: the deployer wallet held
 0.0407 test POL after the v0.4 deploy.
 
-## v0.7 and v0.8 status, and the single source of truth
+## v0.7 automatic verification checks, wired in v0.8-verify
 
-v0.7 is the automatic verification check, built on branch
-`v0.7-auto-check`, not merged, not deployed. It checks GS1, UK
-Companies House, domain DNS TXT proof, and WIPO trademark for
-disputes, and falls back to Unverified with human review when a
-check cannot run. It changes no contract and no live behaviour
-until it is merged and wired into the producer flow and the
-relayer.
+v0.7 was built on branch `v0.7-auto-check` and is now merged and wired
+in v0.8-verify. It changes no contract. It adds `verification/checks.mjs`,
+`verification/demo.mjs`, and `test/verification.mjs`, and the full guide
+is in `verification/README.md`. `runAllChecks` is wired into the
+producer Verify my company flow in `producer.html` and into the relayer
+in `relayer/handler.mjs`, so a Live batch is rejected when an automatic
+check fails, anything manual goes to a human, and the relayer never
+verifies a maker itself.
 
-v0.8 is in progress, on branch `v0.8-docs`. It fixes the docs so
-every file agrees on the current version, adds the cost table in
-`docs/COSTS.md`, the legal files `TERMS.md` and `PRIVACY.md`, the
-EPCIS 2.0 export in `core/epcis.js`, the CI workflow in
-`.github/workflows/test.yml`, and the single generated config
-described below. It changes no contract. The live site still
-serves v0.4: v0.5 and v0.6 were never published to GitHub Pages,
-so the site is behind local work. See `README.md`.
+There is no single global database, so v0.7 checks three separate
+places, plus trademark for disputes: GS1, the country business
+registry, and domain control. This is worldwide, every country, not
+just Nigeria and the UK. Nigeria CAC and UK Companies House are
+examples of country registries, not a limit. Where a country has no
+free registry API, the check falls back to manual human review, never
+to a pass, and never to a rejection just because the country is not
+Nigeria or the UK.
+
+- GS1: Verified by GS1, the successor to GEPIR, free web lookup,
+  30 searches a day, no public JSON API without a GS1 member login.
+  Automatic now: the GTIN check digit, and whether the supplied GS1
+  company prefix is the start of the GTIN. The licence lookup stays
+  manual, run in the free web search.
+- Business registry: UK Companies House has a free API, but it
+  needs a free REST API key, no card, 600 requests per 5 minutes.
+  The key lives in the relayer server side secret store only, never
+  in the browser or in GitHub. Nigeria CAC public search is free
+  with no account, but it is a web form with a CAPTCHA and no public
+  API, so a human runs it. The United States has no single API, each
+  state keeps its own register, so a human checks the state site.
+  Every other country is manual for now.
+- Domain control: a DNS TXT record, `trueorigin-verify=<token>` at
+  `_trueorigin-verify.<domain>`, read back from public DNS, free
+  with no key. The email must come from the claimed domain, and a
+  domain that shares no word with the company name is flagged as a
+  possible lookalike for a human.
+- Trademark: WIPO Global Brand Database, free public web search,
+  no public API, so a human runs it. An exact mark owned by someone
+  else is a fail and supports a dispute.
+
+Every check returns pass, fail, or manual, with a reason and a
+source, never a bare boolean. A check that cannot run is manual,
+never a pass, and a failed check falls back to Unverified with
+human review, never to a pass. Recommendation: Certified needs
+every check to pass plus a lab attestation, Verified needs GS1,
+registry, and domain to pass, Pending means no fail but something
+is manual, Unverified means a check failed.
+
+## v0.8-verify: review queue, reinstatement, lab registry, free TrueOrigin ID
+
+v0.8-verify is the wiring that makes v0.7 real. It is on branch
+`v0.8-verify`, and it is published to GitHub main with the v0.8
+pages. The live contract is still v0.4, so the on chain parts that
+need the v0.8 contract, `reactivateMaker` and the owner approved
+prefix claim queue, are in the published code and in the v0.8
+contract, but they do not run on the live contract until the v0.8
+contract deploys to Amoy. That deploy is blocked on test POL, see
+the v0.8 status section below. Everything else in this section runs
+today, on the live site, with the v0.4 contract.
+
+- Producer page. `producer.html` runs `runAllChecks` in the
+  browser before the maker submits, with a Run automatic checks
+  first button. The maker sees which checks passed automatically
+  and which need a human, with the source for each, and the
+  evidence pack hash submitted on chain covers the same fields:
+  legal name, country, business registration, GS1 prefix or free
+  TrueOrigin ID, fallback GTIN, domain, company email, domain
+  token, the automatic check summary, and the lab attestation
+  fields. The country field is a 2 letter code, and the checks
+  work worldwide, every country, not just Nigeria and the UK.
+- Relayer. `relayer/handler.mjs` calls `runAllChecks` before a
+  Live batch, after the level and prefix gates. A failed check
+  rejects the batch with a 403, and the failure is recorded in the
+  review queue. A manual check does not block a maker a human
+  already verified, but it is recorded in the review queue for a
+  human to look at, and it is returned in the batch response.
+  Test batches skip the gate and say so. The relayer never
+  verifies a maker itself: only the owner calls `verifyMaker` or
+  `certifyMaker`, after human review. The Companies House key
+  lives in the relayer server side secret store only, as
+  `COMPANIES_HOUSE_KEY`, never in the browser or in GitHub.
+- Review queue. `docs/REVIEW.md` is the full guide, and
+  `review.html` is the operator page. The queue lists Pending
+  makers with their evidence hash, checks, and recommendation,
+  with approve, reject, and reinstate actions for the owner, and
+  a plain statement of who reviews, how long it takes, 3 working
+  days for a complete pack, 14 for a dispute, 7 for an appeal,
+  and how to appeal. The queue is operator only, guarded by
+  `RELAYER_OPERATOR_KEY`. Decisions are recorded first, then the
+  owner makes the on chain call.
+- Reinstatement. A deactivated maker can come back. The v0.8
+  contract adds `reactivateMaker`, owner only, which restores a
+  deactivated maker to Pending, level 1, with no verification, so
+  its products stay Amber until `verifyMaker` runs again. A
+  prefix taken away by an upheld dispute is not restored, the
+  maker must claim a prefix again with fresh proof. On the live
+  v0.4 contract there is no `reactivateMaker`, so a deactivated
+  maker cannot be reinstated on chain until the v0.8 contract
+  deploys. The review queue records the decision either way, so
+  the appeal is not lost.
+- Lab registry. `verification/labs.mjs` holds the lab registry,
+  which starts empty on purpose. No lab is trusted by default.
+  A lab is added only after a human checks its ISO/IEC 17025
+  accreditation with the issuing body. A lab attestation is a
+  signature over the exact message "TrueOrigin lab attestation"
+  with the maker address and the lab id, verified with
+  `verifyLabAttestation` before Certified is recommended. The
+  free text `labResult` earns nothing. The relayer has a
+  `POST /verify-lab-attestation` endpoint, and an operator only
+  `POST /register-lab` endpoint. The producer page has lab id
+  and lab signature fields for Certified.
+- Free TrueOrigin ID. The fallback promised in the proposal is
+  built and tested, in `verification/checks.mjs`:
+  `generateFallbackGtin`, `checkFallback`, and
+  `runFallbackChecks`. A small producer without a GS1 licence
+  gets a deterministic 14 digit GTIN starting 02, in the GS1
+  restricted circulation range, which GS1 reserves for internal
+  use and never allocates as a company prefix, derived from the
+  company name, business number, and country, with a real GS1
+  check digit. The scan says "Verified via TrueOrigin free ID,
+  not GS1", so nobody is misled. The fallback path uses the same
+  recommendation rules as the GS1 path. Verified through the
+  fallback is real verification, of the business and the domain,
+  not a pretend GS1 licence.
+- Languages. The producer registration form and the customer
+  check result are shown in the country official language, with
+  auto detect from the browser, a manual language selector, and
+  English as the fallback when a translation is missing. The
+  languages live in the repo as language files in `i18n/`, one
+  file per language, starting with English, French, Spanish,
+  Arabic, Portuguese, Chinese, Hindi, Russian, German, and
+  Swahili, 54 keys each. A new country language is one new file
+  plus one line in `core/i18n.js`. The country is chosen by the
+  user, never assumed from an IP address. See `docs/I18N.md`.
+
+## v0.8 status, and the single source of truth
+
+v0.8 fixes the audit limits: the anti copy core, verification trust,
+relayer safety, false Green risks, continuity, producer scale,
+consumer scan, cost, and docs. It is published to GitHub main, but
+the v0.8 contract is not deployed to Amoy yet, it needs a 0.5 POL
+faucet claim, so the live contract is still v0.4. The live site
+serves v0.8 content. See `README.md`.
 
 Source of truth: `VERSION.json` holds the version, the contract
 address, the chain id, and the relayer URL. `config.js` is
