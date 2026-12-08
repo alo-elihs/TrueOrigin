@@ -251,6 +251,8 @@ challenge return 401 or 403 with `error: auth-missing`,
 | `POST /review-decision` | v0.8-verify, operator only: `{ operatorKey, id, decision, note }`. Decision is `approve`, `reject`, or `reinstate`, and a note is required. Records the decision, the date, and the note, and returns the entry plus the on chain next step for the owner: `verifyMaker` after approve, `unverifyMaker` or `deactivateMaker` after reject, `reactivateMaker` then `verifyMaker` after reinstate. The relayer never verifies a maker itself. |
 | `POST /verify-lab-attestation` | v0.8-verify: `{ labId, makerAddress, signature }`. Verifies a lab attestation signature against the lab registry. Returns `{ valid, labId, labName, reason }`. No key needed, it only reads. |
 | `POST /register-lab` | v0.8-verify, operator only: `{ operatorKey, id, name, country, accreditationBody, accreditationNumber, publicKey }`. Adds a lab to the registry. Add a lab only after a human checked its ISO/IEC 17025 accreditation with the issuing body. The registry starts empty on purpose, no lab is trusted by default. |
+| `POST /publish-record` | v0.9, free, no key, no account: `{ record, hash }`. Stores a public birth record in the free relayer store, 100 KB per record, 1,000 records in the store. Concealed codes are refused. This is NOT IPFS, and the response says so plainly. Returns `{ hash, url, storage: "relayer" }`. |
+| `GET /record/<hash>` | v0.9, free, no key, no account: serves a birth record stored by `/publish-record`, by its 0x plus 64 hex hash. 404 when no record with that hash is in the store. |
 
 Rate limits live in the store, not in memory, so they
 survive a restart and a Worker cold start: 60 requests a

@@ -6,7 +6,7 @@
 // their own copy of the address and ABI. See the header of
 // scripts/generate-config.mjs for the copies still to rewire.
 window.TrueOriginConfig = {
-  "version": "0.8.0",
+  "version": "0.9.0",
   "versionStatus": "live",
   "contractVersion": "0.8",
   "contractName": "ProductRegistry",
@@ -22,9 +22,9 @@ window.TrueOriginConfig = {
     "https://rpc-amoy.polygon.technology"
   ],
   "relayerUrl": "https://trueorigin-relayer.trueorigin.workers.dev",
-  "relayerStatus": "deployed live on Cloudflare Workers, v0.8",
+  "relayerStatus": "deployed live on Cloudflare Workers, v0.9",
   "auditStatus": "unaudited",
-  "liveSiteVersion": "0.8",
+  "liveSiteVersion": "0.9",
   "abi": [
     {
       "inputs": [],

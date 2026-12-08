@@ -175,6 +175,70 @@ test("a bad prefix is rejected by the wallet generator", async () => {
   await assert.rejects(Identity.generateWalletSerial("SUNR", "HO"));
 });
 
+test("pack types cover every common product form, with distinct placements", () => {
+  const types = Identity.packTypes;
+  assert.deepEqual(Object.keys(types).sort(), ["aerosol", "blister_pack", "bottle_cap", "box", "can", "carton_drink", "drum_bulk", "foil_wrapped", "jar_tub", "label_scratch", "loose_bulk", "refill", "sachet", "sealed_bag", "tube", "vial_ampoule"]);
+  assert.equal(types.box.placement, "Inside the pack, under a seal");
+  assert.equal(types.bottle_cap.placement, "Under the cap");
+  assert.equal(types.label_scratch.placement, "On the label, under a scratch layer");
+  assert.equal(types.sachet.placement, "Inside the sachet, under the seal");
+  assert.equal(types.can.placement, "Inside the lid, under the pull tab");
+  assert.equal(types.jar_tub.placement, "Inside the lid");
+  assert.equal(types.blister_pack.placement, "On the inner foil backing, under a blister");
+  assert.equal(types.carton_drink.placement, "Inside the top seal, under the cap");
+  assert.equal(types.drum_bulk.placement, "Inside the lid seal, on a sealed tag at the bung");
+  assert.equal(types.loose_bulk.placement, "On the sales receipt or weigh label given at purchase");
+  assert.equal(types.refill.placement, "Inside the refill pouch, under the seal, or on the sales receipt when you refill your own container");
+  assert.equal(types.foil_wrapped.placement, "Inside the wrapper, under the foil");
+  assert.equal(types.aerosol.placement, "Under the cap");
+  for (const [id, t] of Object.entries(types)) {
+    assert.equal(t.id, id);
+    assert.ok(t.label && t.label.length > 0, id + " needs a label");
+    assert.ok(t.placement && t.placement.length > 0, id + " needs a placement");
+    assert.ok(t.publicQr && t.publicQr.length > 0, id + " needs a public QR placement");
+    assert.ok(t.concealedLocation && t.concealedLocation.length > 0, id + " needs a concealed location");
+    assert.ok(t.factoryInstruction && t.factoryInstruction.length > 20, id + " needs a factory instruction");
+    assert.ok(t.shopperInstruction && t.shopperInstruction.length > 10, id + " needs a shopper instruction");
+    assert.equal(typeof t.concealedInPack, "boolean", id + " needs concealedInPack");
+    assert.equal(Identity.packTypeInfo(id).id, id);
+    assert.equal(Identity.isValidPackType(id), true);
+  }
+  assert.equal(Identity.packTypeInfo("bottle_cap").label, "Bottle cap");
+  assert.equal(Identity.packTypeInfo("unknown-pack"), null);
+  assert.equal(Identity.packTypeInfo("").id, "box");
+  assert.equal(Identity.isValidPackType("crate"), false);
+  assert.equal(types.loose_bulk.concealedInPack, false);
+  assert.match(types.loose_bulk.fallback, /receipt/);
+  assert.match(types.loose_bulk.factoryInstruction, /no pack to hide a code inside/);
+  assert.match(types.vial_ampoule.factoryInstruction, /no box to hide a code inside/);
+  assert.ok(types.bottle_cap.factoryInstruction.includes("cap"));
+  assert.ok(types.box.shopperInstruction.includes("seal"));
+  assert.ok(types.label_scratch.shopperInstruction.includes("Scratch"));
+});
+
+test("concealed codes are 8 alphanumeric characters and unique", () => {
+  const codes = Identity.generateConcealedCodes(100);
+  assert.equal(codes.length, 100);
+  assert.equal(new Set(codes).size, 100);
+  for (const code of codes) {
+    assert.equal(code.length, 8);
+    assert.match(code, /^[A-Z0-9]{8}$/);
+  }
+  assert.equal(Identity.concealedCodeLength, 8);
+});
+
+test("concealed code hash is deterministic and verifies by hash", async () => {
+  const serial = "SUNRHONELNE9GHGZMTAGR3N2";
+  const hash = await Identity.concealedCodeHash(serial, "A1B2C3D4");
+  assert.equal(hash, await Identity.concealedCodeHash(serial, "A1B2C3D4"));
+  assert.equal(hash.length, 64);
+  assert.equal(await Identity.verifyConcealedCode(serial, "A1B2C3D4", hash), true);
+  assert.equal(await Identity.verifyConcealedCode(serial, "A1B2C3D5", hash), false);
+  assert.equal(await Identity.verifyConcealedCode("ATLSOLIVBX21TQ998ZA5BYQA", "A1B2C3D4", hash), false);
+  assert.equal(await Identity.verifyConcealedCode(serial, "SHORT", hash), false);
+  assert.equal(await Identity.verifyConcealedCode(serial, "A1B2C3D4", null), null);
+});
+
 test("compiled contracts hold every required function, event, and error", () => {
   const artifacts = ["ProductRegistry", "ProductRegistryViews", "TrueOriginDirectory"].map(
     (name) =>

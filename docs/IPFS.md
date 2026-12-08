@@ -36,12 +36,33 @@ own free tier key. Nothing is spent.
 3. On the producer page, choose web3.storage, paste the token in
    the key box, and press Publish record to IPFS.
 
-## Without a key, the blocker
+## Without a key, the free relayer store, v0.9
 
-With no key set, Publish returns `ipfs-no-key` and the page says
-so plainly, with the exact next step above. The record is kept in
-the browser under `trueorigin_ipfs_pending_<timestamp>` until it
-is published. Nothing is uploaded, nothing is lost.
+With no key set, Publish no longer just blocks. It tries the
+free relayer store first, when the relayer URL is set, through
+`POST /publish-record` on the live relayer, and `GET
+/record/<hash>` serves it back, free, no key, no account. The
+record is hosted free on Cloudflare Workers KV. It is NOT IPFS,
+and the producer page, the scan page, and the relayer response
+all say so plainly. Limits, stated on the page: 100 KB per
+record, 1,000 records in the store, and the relayer never deletes
+old records by itself, the operator prunes them by hand if the
+cap is hit. Concealed codes are never sent to the store, only
+the public record with concealed code hashes. A record over
+100 KB, or one carrying concealed codes, is refused with a
+clear error.
+
+With no key and no relayer URL either, Publish returns
+`ipfs-no-key-no-relayer` and the page says so plainly, with the
+exact next step above, and the record is kept in the browser
+under `trueorigin_ipfs_pending_<timestamp>` until it is
+published, and as a downloadable JSON the shopper can fetch
+from the site. Nothing is uploaded, nothing is lost, and nothing
+is claimed to be on IPFS when it is not.
+
+For a permanent public copy, publish the same record to IPFS
+with a free Pinata JWT or web3.storage token, see above. The
+relayer store is the free start, IPFS is the permanent copy.
 
 ## How a shopper fetches a record
 
@@ -86,11 +107,26 @@ from localStorage, `trueorigin_pinata_jwt` or
 `trueorigin_web3storage_token`. Tests in `test/scan-v08.mjs` use a
 stub fetch, so no key and no network are needed to test it.
 
+## Free hosting for a start, v0.9
+
+The full free hosting table is in `docs/COSTS.md`, dated
+8 December 2026. In short: the site is free on GitHub Pages,
+the relayer is free on Cloudflare Workers free tier, the chain
+is free on Polygon Amoy testnet, and a birth record is free,
+to IPFS with a free key, or to the free relayer store with no
+key, or as a downloadable JSON. No part of the start stack
+needs a card. What would cost money later, and when, is in
+`docs/COSTS.md`: a custom domain, a paid Cloudflare tier past
+the free limits, paid IPFS pinning past the free tiers, mainnet
+gas, and a contract audit, all only after Abass approves the
+exact amount first.
+
 ## What is still missing
 
 Storing the CID on chain needs the producer wallet and a little
 test POL gas, because `addEvent` is a write. The relayer path
-does not store the CID yet; that is a relayer workstream item.
-The v0.4 contract has no dedicated CID field, so the CID lives in
-a journey event, not in the product record itself. A dedicated
-field is a contract change, for another workstream.
+stores the record itself in its free store, v0.9, but it does
+not store the CID on chain yet; that is a relayer workstream
+item. The v0.8 contract has no dedicated CID field, so the CID
+lives in a journey event, not in the product record itself. A
+dedicated field is a contract change, for another workstream.

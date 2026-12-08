@@ -281,13 +281,21 @@
     });
   }
 
-  /* Pack types, v0.5. One public QR plus one concealed single use
-     code per unit. Where the concealed code lives depends on the
-     pack, because a bottle has no box to hide a code inside.
-     Box: inside the pack, under a seal, as before.
-     Bottle cap: under the cap, for water, soft drinks and other
-     single exposed products. Only visible when the bottle is opened.
-     Label scratch: on the label, under a scratch layer. */
+  /* Pack types, v0.5, extended v0.9 to cover every common product
+     form. One public QR plus one concealed single use code per
+     unit. Where the concealed code lives depends on the pack,
+     because a bottle has no box to hide a code inside, and a
+     loose product sold by weight has no pack at all.
+     concealedInPack is true when the code hides inside a sealed
+     pack or under a cap or lid. It is false when the code hides
+     on the unit itself under a scratch panel, or on the sales
+     receipt or weigh label given at purchase, and then the
+     fallback field says so plainly. No type pretends a loose
+     product can hide a code inside a pack it does not have.
+     The three original types keep their ids, box, bottle_cap and
+     label_scratch, so old records still read. A product that fits
+     none of these types uses label_scratch, a scratch panel sticks
+     to almost any unit, and the producer says so in the record. */
   var PACK_TYPES = {
     box: {
       id: "box",
@@ -295,6 +303,8 @@
       placement: "Inside the pack, under a seal",
       publicQr: "On the outside of the box",
       concealedLocation: "Inside the pack, under the seal",
+      concealedInPack: true,
+      fallback: "",
       factoryInstruction: "Print the public QR on the outside of the box. Print the concealed code on a slip inside the pack, under the seal. Do not print the concealed code where it can be seen before the pack is opened.",
       shopperInstruction: "Open the pack. The concealed code is inside, under the seal."
     },
@@ -304,6 +314,8 @@
       placement: "Under the cap",
       publicQr: "On the bottle label",
       concealedLocation: "Under the cap",
+      concealedInPack: true,
+      fallback: "",
       factoryInstruction: "Print the public QR on the bottle label. Print the concealed code inside the cap, or under the cap seal. Do not print the concealed code on the label or anywhere it can be seen before the bottle is opened.",
       shopperInstruction: "Open the bottle. The concealed code is under the cap."
     },
@@ -313,15 +325,161 @@
       placement: "On the label, under a scratch layer",
       publicQr: "On the label, next to the scratch panel",
       concealedLocation: "On the label, under a scratch layer",
+      concealedInPack: false,
+      fallback: "scratch panel on the label, it sticks to almost any unit",
       factoryInstruction: "Print the public QR on the label. Print the concealed code on the label and cover it with a silver scratch layer. Do not leave the concealed code uncovered.",
       shopperInstruction: "Scratch off the silver panel on the label. The concealed code is underneath."
+    },
+    sachet: {
+      id: "sachet",
+      label: "Sachet and pouch",
+      placement: "Inside the sachet, under the seal",
+      publicQr: "On the outside of the sachet",
+      concealedLocation: "Inside the sachet, under the seal",
+      concealedInPack: true,
+      fallback: "",
+      factoryInstruction: "Print the public QR on the outside of the sachet. Print the concealed code on the inner layer or on a slip inside the sachet, under the seal. Do not print the concealed code where it can be seen before the sachet is torn open.",
+      shopperInstruction: "Tear the sachet open. The concealed code is inside, under the seal."
+    },
+    sealed_bag: {
+      id: "sealed_bag",
+      label: "Sealed bag",
+      placement: "Inside the bag, under the seal",
+      publicQr: "On the outside of the bag",
+      concealedLocation: "Inside the bag, under the seal",
+      concealedInPack: true,
+      fallback: "",
+      factoryInstruction: "Print the public QR on the outside of the bag. Print the concealed code on a slip inside the bag, under the seal. Do not print the concealed code where it can be seen before the bag is opened.",
+      shopperInstruction: "Open the bag. The concealed code is inside, under the seal."
+    },
+    can: {
+      id: "can",
+      label: "Can",
+      placement: "Inside the lid, under the pull tab",
+      publicQr: "On the side of the can",
+      concealedLocation: "Inside the lid, under the pull tab",
+      concealedInPack: true,
+      fallback: "",
+      factoryInstruction: "Print the public QR on the side of the can. Print the concealed code inside the lid, under the pull tab. Do not print the concealed code on the outside of the can.",
+      shopperInstruction: "Open the can. The concealed code is inside the lid, under the pull tab."
+    },
+    jar_tub: {
+      id: "jar_tub",
+      label: "Jar and tub",
+      placement: "Inside the lid",
+      publicQr: "On the side label of the jar or tub",
+      concealedLocation: "Inside the lid",
+      concealedInPack: true,
+      fallback: "",
+      factoryInstruction: "Print the public QR on the side label. Print the concealed code inside the lid. Do not print the concealed code on the label or anywhere it can be seen before the lid is removed.",
+      shopperInstruction: "Take the lid off. The concealed code is inside the lid."
+    },
+    tube: {
+      id: "tube",
+      label: "Tube",
+      placement: "Under the cap, inside the sealed crimp",
+      publicQr: "On the body of the tube",
+      concealedLocation: "Under the cap, inside the sealed crimp",
+      concealedInPack: true,
+      fallback: "",
+      factoryInstruction: "Print the public QR on the body of the tube. Print the concealed code inside the cap, or inside the sealed crimp end. Do not print the concealed code on the body where it can be seen before the tube is opened.",
+      shopperInstruction: "Open the tube. The concealed code is under the cap, inside the sealed crimp."
+    },
+    blister_pack: {
+      id: "blister_pack",
+      label: "Blister pack",
+      placement: "On the inner foil backing, under a blister",
+      publicQr: "On the outer backing or carton",
+      concealedLocation: "On the inner foil backing, under a blister",
+      concealedInPack: true,
+      fallback: "",
+      factoryInstruction: "Print the public QR on the outer backing or carton. Print the concealed code on the inner foil backing, under a blister, so it is only visible when that blister is pushed out or the backing is peeled.",
+      shopperInstruction: "Push out a blister or peel the backing. The concealed code is on the inner foil, under a blister."
+    },
+    carton_drink: {
+      id: "carton_drink",
+      label: "Drink carton, Tetra Pak style",
+      placement: "Inside the top seal, under the cap",
+      publicQr: "On the side of the carton",
+      concealedLocation: "Inside the top seal, under the cap",
+      concealedInPack: true,
+      fallback: "",
+      factoryInstruction: "Print the public QR on the side of the carton. Print the concealed code inside the top seal, or under the cap where the carton has one. Do not print the concealed code where it can be seen before the carton is opened.",
+      shopperInstruction: "Open the carton. The concealed code is inside the top seal, under the cap."
+    },
+    vial_ampoule: {
+      id: "vial_ampoule",
+      label: "Vial and ampoule",
+      placement: "On the label, under a scratch layer",
+      publicQr: "On the vial label",
+      concealedLocation: "On the label, under a scratch layer",
+      concealedInPack: false,
+      fallback: "scratch panel on the label, a vial or ampoule has no box to hide a code inside",
+      factoryInstruction: "Print the public QR on the vial label. A vial or ampoule has no box to hide a code inside, so print the concealed code on the label and cover it with a silver scratch layer, or on a tamper evident tag tied to the vial neck. Do not leave the concealed code uncovered.",
+      shopperInstruction: "Scratch off the silver panel on the label. The concealed code is underneath. A vial has no box, so the code lives on the label, not inside a pack."
+    },
+    drum_bulk: {
+      id: "drum_bulk",
+      label: "Drum and bulk container",
+      placement: "Inside the lid seal, on a sealed tag at the bung",
+      publicQr: "On the side of the drum",
+      concealedLocation: "Inside the lid seal, on a sealed tag at the bung",
+      concealedInPack: true,
+      fallback: "",
+      factoryInstruction: "Print the public QR on the side of the drum. Print the concealed code inside the lid seal, or on a sealed tag wired to the bung, so it is only visible when the drum is opened. Do not print the concealed code on the outside of the drum.",
+      shopperInstruction: "Open the drum. The concealed code is inside the lid seal, on the sealed tag at the bung."
+    },
+    loose_bulk: {
+      id: "loose_bulk",
+      label: "Loose and bulk, sold by weight",
+      placement: "On the sales receipt or weigh label given at purchase",
+      publicQr: "On the shelf or bin sign",
+      concealedLocation: "On the sales receipt or weigh label given at purchase, not inside a pack",
+      concealedInPack: false,
+      fallback: "sales receipt or weigh label given at purchase, a loose product has no pack to hide a code inside",
+      factoryInstruction: "A loose product has no pack to hide a code inside, so do not pretend otherwise. Print the public QR on the shelf or bin sign. Print the concealed code only on the sales receipt or weigh label, given to the buyer at the point of sale, never on the bin where anyone can read it. Check the first use at the point of sale, so a code cannot be copied from a receipt left behind.",
+      shopperInstruction: "There is no pack to open. The concealed code is on your sales receipt or weigh label, given to you at purchase. Enter it before you leave the shop, and keep the receipt."
+    },
+    refill: {
+      id: "refill",
+      label: "Refill",
+      placement: "Inside the refill pouch, under the seal, or on the sales receipt when you refill your own container",
+      publicQr: "On the refill pouch, or on the refill station sign",
+      concealedLocation: "Inside the refill pouch, under the seal, or on the sales receipt when you refill your own container",
+      concealedInPack: true,
+      fallback: "sales receipt when you refill your own container, your own container has no pack to hide a code inside",
+      factoryInstruction: "Print the public QR on the refill pouch, or on the refill station sign. For a refill pouch, print the concealed code inside the pouch, under the seal. When a shopper refills their own container, print the concealed code only on the sales receipt given at the point of sale, and check the first use there.",
+      shopperInstruction: "If you bought a refill pouch, open it, the code is inside under the seal. If you refilled your own container, the code is on your sales receipt. Enter it before you leave the shop."
+    },
+    foil_wrapped: {
+      id: "foil_wrapped",
+      label: "Foil wrapped",
+      placement: "Inside the wrapper, under the foil",
+      publicQr: "On the outside of the wrapper",
+      concealedLocation: "Inside the wrapper, under the foil",
+      concealedInPack: true,
+      fallback: "",
+      factoryInstruction: "Print the public QR on the outside of the wrapper. Print the concealed code inside the wrapper, under the foil. Do not print the concealed code where it can be seen before the wrapper is opened.",
+      shopperInstruction: "Unwrap the product. The concealed code is inside, under the foil."
+    },
+    aerosol: {
+      id: "aerosol",
+      label: "Aerosol and spray can",
+      placement: "Under the cap",
+      publicQr: "On the body of the can",
+      concealedLocation: "Under the cap",
+      concealedInPack: true,
+      fallback: "",
+      factoryInstruction: "Print the public QR on the body of the can. Print the concealed code under the cap. Do not print the concealed code on the body where it can be seen before the cap is removed.",
+      shopperInstruction: "Take the cap off. The concealed code is under the cap."
     }
   };
 
   function packTypeInfo(id) {
-    var key = String(id || "box").trim().toLowerCase();
+    var key = String(id || "").trim().toLowerCase();
+    if (!key) { return PACK_TYPES.box; }
     if (PACK_TYPES[key]) { return PACK_TYPES[key]; }
-    return PACK_TYPES.box;
+    return null;
   }
 
   function isValidPackType(id) {

@@ -10,12 +10,12 @@
   "deployTx": "0x0185f7bd7f5d357a9764f85a30ea700b894a713d44d3ce27e355e7056ad89db0",
   "deployer": "0xDDD8ddd03AfE9C508c450979BA9bEC63f46526Dc",
   "explorer": "https://amoy.polygonscan.com/address/0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7",
-  "liveSiteVersion": "0.8",
-  "localHeadVersion": "0.8",
+  "liveSiteVersion": "0.9",
+  "localHeadVersion": "0.9",
   "mainnetChainId": 137,
   "network": "Polygon Amoy testnet; mainnet is the end goal when ready",
   "previousContract": "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9",
-  "relayerStatus": "deployed live on Cloudflare Workers, v0.8",
+  "relayerStatus": "deployed live on Cloudflare Workers, v0.9",
   "relayerUrl": "https://trueorigin-relayer.trueorigin.workers.dev",
   "rpcs": [
     "https://polygon-amoy-bor-rpc.publicnode.com",
@@ -24,8 +24,9 @@
   "site": "https://alo-elihs.github.io/TrueOrigin/",
   "v05v06Published": true,
   "v07Status": "automatic verification check merged in v0.8-verify, live",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "versionStatus": "live",
   "viewsContract": "0x18e018F13884f6eaaE01ac2b44ac3e2affffEfF1",
-  "directoryContract": "0x18AAC3dD7f1b4703042AEE002660dFE989ccfA34"
+  "directoryContract": "0x18AAC3dD7f1b4703042AEE002660dFE989ccfA34",
+  "v09Status": "all pack types covered, free record hosting via relayer store, live"
 }

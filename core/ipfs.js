@@ -126,6 +126,74 @@
     return { ok: false, error: "ipfs-fetch-failed", detail: "No public IPFS gateway answered for this CID. Tried: " + tried.join(", ") };
   }
 
+  /* Free for a start, v0.9. publishBirthRecordFree tries, in order:
+     1. IPFS with a free Pinata JWT or web3.storage token, when the
+        producer has one, permanent public copy, see docs/IPFS.md.
+     2. The relayer store, free, no key, no account, when a relayer
+        URL is given. The record is hosted free on Cloudflare
+        Workers KV, it is NOT IPFS, and the result says so plainly.
+     3. Nothing uploaded, with a plain error, when neither a key
+        nor a relayer URL is available. The caller keeps the record
+        as a downloadable JSON the shopper can fetch from the site,
+        and the limit is stated on the page, never claimed as IPFS.
+     Returns { ok, cid, gatewayUrl, provider } for IPFS, or
+     { ok, hash, url, storage: "relayer" } for the relayer, or
+     { ok: false, error, detail } when nothing could be published. */
+  async function publishBirthRecordFree(record, opts) {
+    var o = opts || {};
+    var fetchImpl = o.fetchImpl || getFetch();
+    var hasKey = !!(o.pinataJwt || o.web3storageToken || envValue("PINATA_JWT") || envValue("WEB3STORAGE_TOKEN"));
+    if (hasKey) {
+      var res = await publishBirthRecord(record, o);
+      if (res.ok) { res.storage = "ipfs"; }
+      return res;
+    }
+    var relayerUrl = String(o.relayerUrl || "").replace(/\/+$/, "");
+    if (!relayerUrl) {
+      return { ok: false, error: "ipfs-no-key-no-relayer", detail: "No free IPFS key is set and no relayer URL is set, so the record was not published anywhere. Download the record as JSON and keep it safe, or set a free Pinata JWT or web3.storage token, or set the relayer URL, and press Publish again. This record is NOT on IPFS." };
+    }
+    if (!fetchImpl) {
+      return { ok: false, error: "ipfs-no-fetch", detail: "fetch is not available in this environment, so the free relayer publish cannot run." };
+    }
+    var pub = {};
+    for (var k in record) { if (k !== "concealedCodes" && k !== "concealedCode") { pub[k] = record[k]; } }
+    try {
+      var r = await fetchImpl(relayerUrl + "/publish-record", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ record: pub, hash: o.hash || pub.productHash || "" })
+      });
+      var body = null;
+      try { body = await r.json(); } catch (e) { body = null; }
+      if (!r.ok || !body || !body.ok) {
+        return { ok: false, error: "relayer-publish-failed", detail: "The free relayer store answered " + r.status + (body && body.detail ? ": " + body.detail : ".") + " The record was not published. Download it as JSON and keep it safe." };
+      }
+      return { ok: true, hash: body.hash, url: relayerUrl + body.url, storage: "relayer", note: body.note || "Stored free in the relayer store, NOT on IPFS." };
+    } catch (e) {
+      return { ok: false, error: "relayer-publish-failed", detail: "The free relayer publish failed: " + (e && e.message ? e.message : "network error") + ". Download the record as JSON and keep it safe." };
+    }
+  }
+
+  /* Fetch a birth record from the free relayer store by hash.
+     No key, no account. Returns { ok, record } or an error. */
+  async function fetchBirthRecordFromRelayer(relayerUrl, hash, opts) {
+    var o = opts || {};
+    var fetchImpl = o.fetchImpl || getFetch();
+    if (!fetchImpl) { return { ok: false, error: "ipfs-no-fetch", detail: "fetch is not available in this environment." }; }
+    var url = String(relayerUrl || "").replace(/\/+$/, "") + "/record/" + String(hash || "").trim();
+    try {
+      var res = await fetchImpl(url);
+      var body = null;
+      try { body = await res.json(); } catch (e) { body = null; }
+      if (!res.ok || !body || !body.record) {
+        return { ok: false, error: "relayer-record-not-found", detail: "No birth record with that hash is in the free relayer store." };
+      }
+      return { ok: true, record: body.record, url: url, storage: "relayer" };
+    } catch (e) {
+      return { ok: false, error: "relayer-record-failed", detail: "The free relayer store could not be reached: " + (e && e.message ? e.message : "network error") };
+    }
+  }
+
   /* Local fallback when no IPFS key is set: keep the record in this
      browser so the producer can download it and publish it later.
      Returns the localStorage key used, or null when storage is blocked. */
@@ -145,6 +213,8 @@
     isCid: isCid,
     gatewayUrl: gatewayUrl,
     publishBirthRecord: publishBirthRecord,
+    publishBirthRecordFree: publishBirthRecordFree,
+    fetchBirthRecordFromRelayer: fetchBirthRecordFromRelayer,
     fetchBirthRecordByCid: fetchBirthRecordByCid,
     saveLocalFallback: saveLocalFallback,
     envValue: envValue

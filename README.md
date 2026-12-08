@@ -8,15 +8,16 @@ TrueOrigin works worldwide, in every country. It uses GS1, the global system for
 
 ## Version status, read this first
 
-v0.8 is in progress. The live contract is v0.4, at
+v0.9 is live. The live contract is v0.8, at
 `0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7` on Polygon Amoy,
-chain id 80002. The live site serves v0.4. Local work is v0.6:
-v0.5 added pack types and the two step scan, v0.6 added the
-relayer, and neither was ever published to GitHub Pages, so the
-live site is behind local work. v0.7, the automatic verification
-check, lives on branch `v0.7-auto-check`, not merged. The single
-source of truth for the version, the contract address, the chain
-id, and the relayer URL is `VERSION.json`; the generated
+chain id 80002, with views at
+`0x18e018F13884f6eaaE01ac2b44ac3e2affffEfF1` and the directory at
+`0x18AAC3dD7f1b4703042AEE002660dFE989ccfA34`. The live site serves
+v0.9, and the relayer is live at
+`https://trueorigin-relayer.trueorigin.workers.dev`, with
+automatic domain approval and a real Companies House key. The
+single source of truth for the version, the contract address, the
+chain id, and the relayer URL is `VERSION.json`; the generated
 `config.js` carries the address plus the full ABI. See
 `docs/BLOCKCHAIN.md`.
 
@@ -40,7 +41,7 @@ TrueOrigin gives each unit a unique serial number at the factory, printed as a Q
 Each unit has two codes.
 
 1. The public QR on the outside shows origin, journey, batch, expiry, lab results and certificates.
-2. The concealed code is hidden until the pack is opened. It can be used only once. The first time it is checked it is recorded on a public ledger. If anyone tries to use it again, the system flags it as already used. Where it hides depends on the pack, v0.5: Box, inside the pack under a seal; Bottle cap, under the cap; Label scratch, on the label under a scratch layer.
+2. The concealed code is hidden until the pack is opened. It can be used only once. The first time it is checked it is recorded on a public ledger. If anyone tries to use it again, the system flags it as already used. Where it hides depends on the pack, v0.9 covers 16 pack types: Box, Bottle cap, Label scratch, Sachet and pouch, Sealed bag, Can, Jar and tub, Tube, Blister pack, Drink carton, Vial and ampoule, Drum and bulk container, Loose and bulk sold by weight, Refill, Foil wrapped, and Aerosol and spray can. Loose and bulk products have no pack, so the code lives on the sales receipt or weigh label given at purchase, and the first use is checked at the point of sale.
 
 Any producer can register as a maker, and create a birth record. A maker signs the record with a digital key. Owner verified makers are shown as Verified, self registered makers are shown as Open. A lab signs its test result. A regulator can sign a certificate. The ledger proves the record was not changed after it was written. The signatures prove who vouched for it. The public scan log proves if the code has been seen before, where, and how many times.
 
@@ -120,6 +121,38 @@ needed, Polygon Amoy testnet free, test POL free from the
 faucet, no paid service, no real money. Producer registration
 still needs a wallet and free test POL on Amoy unless the
 relayer is used, see v0.6 below.
+
+## v0.9 all pack types, and free hosting for a start
+
+v0.9 covers every common product form, 16 pack types in
+`core/identity.js`, each with a label, a public QR placement, a
+concealed location, a factory instruction, and a shopper
+instruction: Box, Bottle cap, Label scratch, Sachet and pouch,
+Sealed bag, Can, Jar and tub, Tube, Blister pack, Drink carton
+Tetra Pak style, Vial and ampoule, Drum and bulk container,
+Loose and bulk sold by weight, Refill, Foil wrapped, and Aerosol
+and spray can. The three original ids, box, bottle_cap, and
+label_scratch, are unchanged, so old records still read. An
+unknown pack type is rejected with a clear error, never silently
+treated as a box. A product that fits none of these uses Label
+scratch, a scratch panel sticks to almost any unit.
+
+Honest limits, stated on the page: a vial or ampoule has no box
+to hide a code inside, so the code lives under a scratch panel
+on the label. A loose product sold by weight has no pack at all,
+so the code lives only on the sales receipt or weigh label given
+at the point of sale, and the first use is checked there. A
+refill into your own container works the same way, by receipt.
+
+Free hosting for a start, no spending: the site lives free on
+GitHub Pages, the relayer lives free on Cloudflare Workers free
+tier, the chain is Polygon Amoy testnet free with faucet POL, and
+a birth record is published free, to IPFS with a free Pinata JWT
+or web3.storage token, or with no key to the free relayer store
+through `POST /publish-record`, which is NOT IPFS and says so
+plainly, 100 KB per record, 1,000 records in the store. Full
+free hosting table, limits, and when each part would need paying,
+in `docs/COSTS.md` and `docs/IPFS.md`, dated 8 December 2026.
 
 ## v0.6 relayer, wallet free producer flow, verification not lowered
 

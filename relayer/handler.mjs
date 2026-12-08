@@ -149,7 +149,7 @@ export const CONTRACT_ADDRESS_DEFAULT =
 export const VIEWS_ADDRESS_DEFAULT =
   "0x18e018F13884f6eaaE01ac2b44ac3e2affffEfF1";
 export const EXPLORER = "https://amoy.polygonscan.com";
-export const RELAYER_VERSION = "0.8.0";
+export const RELAYER_VERSION = "0.9.0";
 
 // CORS allowlist. The TrueOrigin site origin, plus localhost
 // for local testing. Configurable with RELAYER_ALLOWED_ORIGINS,
@@ -297,6 +297,17 @@ export function createStore() {
     // registry survives a restart. Labs are added only by the
     // operator with /register-lab, after checking accreditation.
     labs: new Map(),
+    // Birth records published free through the relayer, v0.9:
+    // product hash (keccak256 of the canonical birth record JSON)
+    // -> public birth record JSON, no concealed codes. This is
+    // the no key path: a producer with no IPFS key still gets a
+    // public record shoppers can fetch, hosted free on the
+    // Cloudflare Workers KV free tier. It is NOT IPFS, and the
+    // response says so plainly. Records are capped at 100 KB
+    // each and 1,000 records in the store, the free tier limit
+    // in docs/IPFS.md, and old records are never deleted by the
+    // relayer, the operator prunes them by hand if the cap is hit.
+    records: new Map(),
     dirty: false,
   };
 }
@@ -318,6 +329,7 @@ export function serializeStore(store) {
     authNonces: Array.from(store.authNonces?.entries() || []),
     reviewQueue: store.reviewQueue || [],
     labs: Array.from(store.labs?.entries() || []),
+    records: Array.from(store.records?.entries() || []),
   });
 }
 
@@ -337,6 +349,7 @@ export function deserializeStore(text) {
   // v0.8-verify stores have none of these fields, they default empty.
   store.reviewQueue = Array.isArray(data.reviewQueue) ? data.reviewQueue : [];
   store.labs = new Map(data.labs || []);
+  store.records = new Map(data.records || []);
   return store;
 }
 
@@ -420,6 +433,7 @@ export function createRelayer(config) {
   if (!store.spend) store.spend = { day: "", wei: "0" };
   if (!Array.isArray(store.reviewQueue)) store.reviewQueue = [];
   if (!store.labs) store.labs = new Map();
+  if (!store.records) store.records = new Map();
   // v0.8-verify automatic checks. The Companies House key is a
   // free API key, and it lives in the relayer server side secret
   // store only, never in the browser or in GitHub. Without it the
@@ -1083,7 +1097,7 @@ export function createRelayer(config) {
       return fail(400, "invalid-prefix", "Company prefix and product prefix must each be exactly 4 letters, A to Z.");
     }
     if (!Identity.isValidPackType(packType)) {
-      return fail(400, "invalid-pack-type", "Pack type must be box, bottle_cap, or label_scratch.");
+      return fail(400, "invalid-pack-type", "Pack type must be one of: " + Object.keys(Identity.packTypes).join(", ") + ". An unknown pack type is never treated as a box.");
     }
     if (!Number.isInteger(count) || count < 1 || count > 20) {
       return fail(400, "invalid-count", "Count must be 1 to 20 units per batch.");
@@ -1440,7 +1454,7 @@ export function createRelayer(config) {
       return fail(400, "invalid-concealed-code", "A concealed code is 8 characters, letters A to Z plus digits 0 to 9.");
     }
     if (!Identity.isValidPackType(packType)) {
-      return fail(400, "invalid-pack-type", "Pack type must be box, bottle_cap, or label_scratch.");
+      return fail(400, "invalid-pack-type", "Pack type must be one of: " + Object.keys(Identity.packTypes).join(", ") + ". An unknown pack type is never treated as a box.");
     }
     const walletError = await checkWalletChecksum(serial);
     if (walletError) return fail(400, "checksum-mismatch", walletError);
@@ -1573,6 +1587,62 @@ export function createRelayer(config) {
     return ok({ lab: entry, note: "Lab added to the registry. Add a lab only after a human checked its ISO/IEC 17025 accreditation with the issuing body." });
   }
 
+  /* Free record hosting, v0.9. POST /publish-record stores a
+     public birth record in the relayer store, free, no key, no
+     IPFS account. This is NOT IPFS, and the response says so.
+     The record is keyed by the product hash when the caller
+     sends one (the keccak256 hash stored on chain), otherwise
+     by the hash of the JSON sent. Concealed codes are stripped
+     and never stored. Limit: 100 KB per record, 1,000 records
+     in the store. GET /record/<hash> serves it back, free, no
+     key, no account, so a shopper can fetch it from the site. */
+  function handlePublishRecord(body) {
+    const record = body?.record;
+    if (!record || typeof record !== "object" || Array.isArray(record)) {
+      return fail(400, "invalid-record", "Send a birth record object in the record field.");
+    }
+    if (record.concealedCodes || record.concealedCode) {
+      return fail(400, "invalid-record", "Do not send concealed codes to the relayer store. Send the public record only, with concealed code hashes, never the codes.");
+    }
+    const cleanRecord = {};
+    for (const k of Object.keys(record)) {
+      if (k === "concealedCodes" || k === "concealedCode") continue;
+      cleanRecord[k] = record[k];
+    }
+    const json = JSON.stringify(cleanRecord);
+    if (json.length > 100 * 1024) {
+      return fail(400, "record-too-large", "A birth record must be 100 KB or less. This one is larger, check it for extra fields.");
+    }
+    if (store.records.size >= 1000 && !store.records.has(body?.hash || "")) {
+      return fail(429, "record-store-full", "The free relayer record store holds 1,000 records and is full. The operator must prune old records, or the producer must publish to IPFS with a free key instead.");
+    }
+    let hash = String(body?.hash || cleanRecord.productHash || "").trim();
+    if (!/^0x[0-9a-fA-F]{64}$/.test(hash)) {
+      hash = ethers.keccak256(ethers.toUtf8Bytes(json));
+    }
+    store.records.set(hash.toLowerCase(), cleanRecord);
+    store.dirty = true;
+    return ok({
+      ok: true,
+      hash: hash.toLowerCase(),
+      url: "/record/" + hash.toLowerCase(),
+      storage: "relayer",
+      note: "Stored free in the relayer store, NOT on IPFS. Shoppers can fetch it from this URL with no key and no account. For a permanent public copy, publish the same record to IPFS with a free Pinata or web3.storage key, see docs/IPFS.md.",
+    });
+  }
+
+  function handleGetRecord(hash) {
+    const key = String(hash || "").trim().toLowerCase();
+    if (!/^0x[0-9a-f]{64}$/.test(key)) {
+      return fail(400, "invalid-hash", "A record hash is 0x plus 64 hex characters.");
+    }
+    const record = store.records.get(key);
+    if (!record) {
+      return fail(404, "record-not-found", "No birth record with that hash is in the free relayer store. Ask the maker to publish it, to IPFS or through the relayer, and check again.");
+    }
+    return ok({ record, storage: "relayer", note: "This record is hosted free in the relayer store, NOT on IPFS." });
+  }
+
   async function handle(method, path, body, ip, origin) {
     const clean = String(path || "/").replace(/\/+$/, "") || "/";
     // CORS, v0.8. A browser Origin that is not on the allowlist
@@ -1602,6 +1672,9 @@ export function createRelayer(config) {
         ...spendWarningJson(),
       });
     }
+    if (method === "GET" && clean.startsWith("/record/")) {
+      return handleGetRecord(clean.slice("/record/".length));
+    }
     if (method !== "POST") {
       return fail(405, "method-not-allowed", "Use POST with a JSON body.");
     }
@@ -1622,7 +1695,8 @@ export function createRelayer(config) {
     if (clean === "/review-decision") return handleReviewDecision(body);
     if (clean === "/verify-lab-attestation") return handleVerifyLab(body);
     if (clean === "/register-lab") return handleRegisterLab(body);
-    return fail(404, "not-found", `No relayer endpoint at ${clean}. Endpoints are /register-maker, /auth-challenge, /bind-auth, /submit-verification, /claim-prefix, /dispute-prefix, /register-batch, /record-scan, /use-concealed, /review-queue, /review-decision, /verify-lab-attestation, and /register-lab.`);
+    if (clean === "/publish-record") return handlePublishRecord(body);
+    return fail(404, "not-found", `No relayer endpoint at ${clean}. Endpoints are /register-maker, /auth-challenge, /bind-auth, /submit-verification, /claim-prefix, /dispute-prefix, /register-batch, /record-scan, /use-concealed, /review-queue, /review-decision, /verify-lab-attestation, /register-lab, and /publish-record.`);
   }
 
   return {

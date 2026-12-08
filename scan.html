@@ -193,15 +193,32 @@ async function maybeFetchIpfsRecord(verdict, serial) {
   var box = document.getElementById("ipfsRecord");
   if (!box || !window.TrueOriginIpfs || !window.ethers) { return; }
   var cid = findIpfsCid(verdict);
+  var res = null;
+  var recordSource = "IPFS";
   if (!cid) {
-    box.innerHTML = '<p class="small">No IPFS record is linked to this serial yet. The producer can publish the birth record to IPFS at registration, see the producer page, and then the record can be fetched here by its CID.</p>';
-    return;
-  }
-  box.innerHTML = '<p class="small">Fetching the birth record from IPFS, CID <span class="mono">' + escapeHtml(cid) + '</span>…</p>';
-  var res = await TrueOriginIpfs.fetchBirthRecordByCid(cid);
-  if (!res.ok) {
-    box.innerHTML = '<p class="small"><strong>IPFS record could not be fetched.</strong> ' + escapeHtml(res.detail || "") + '</p>';
-    return;
+    /* Free for a start, v0.9: no CID, try the free relayer store
+       by the on chain product hash, no key, no account. The
+       result says plainly it is the relayer store, NOT IPFS. */
+    var productHash = (verdict.chain && verdict.chain.productHash) || "";
+    if (typeof RELAYER_URL !== "undefined" && RELAYER_URL && productHash && TrueOriginIpfs.fetchBirthRecordFromRelayer) {
+      box.innerHTML = '<p class="small">No IPFS record is linked to this serial yet. Checking the free relayer store…</p>';
+      var relayerRes = await TrueOriginIpfs.fetchBirthRecordFromRelayer(RELAYER_URL, productHash);
+      if (relayerRes.ok) {
+        res = { ok: true, record: relayerRes.record, gatewayUrl: relayerRes.url };
+        recordSource = "relayer store, NOT IPFS";
+      }
+    }
+    if (!res) {
+      box.innerHTML = '<p class="small">No birth record is linked to this serial yet. The producer can publish the birth record free at registration, to IPFS with a free key or to the free relayer store with no key, see the producer page, and then the record can be fetched here.</p>';
+      return;
+    }
+  } else {
+    box.innerHTML = '<p class="small">Fetching the birth record from IPFS, CID <span class="mono">' + escapeHtml(cid) + '</span>…</p>';
+    res = await TrueOriginIpfs.fetchBirthRecordByCid(cid);
+    if (!res.ok) {
+      box.innerHTML = '<p class="small"><strong>IPFS record could not be fetched.</strong> ' + escapeHtml(res.detail || "") + '</p>';
+      return;
+    }
   }
   var record = res.record || {};
   /* When the published record holds the concealed code hash for
@@ -223,13 +240,13 @@ async function maybeFetchIpfsRecord(verdict, serial) {
       };
       var hash = ethers.keccak256(ethers.toUtf8Bytes(TrueOriginVerify.canonicalBirthJson(product, serial)));
       matchText = (hash.toLowerCase() === String(verdict.chain.productHash).toLowerCase())
-        ? "The IPFS record hash matches the product hash stored on chain. The record was not changed after registration."
-        : "Warning: the IPFS record hash does NOT match the product hash stored on chain. The record was changed after registration.";
+        ? "The record hash matches the product hash stored on chain. The record was not changed after registration."
+        : "Warning: the record hash does NOT match the product hash stored on chain. The record was changed after registration.";
     } catch (e) {
-      matchText = "The IPFS record was fetched, but its hash could not be checked (" + escapeHtml(e.message) + ").";
+      matchText = "The record was fetched, but its hash could not be checked (" + escapeHtml(e.message) + ").";
     }
   }
-  box.innerHTML = '<p><strong>Birth record from IPFS.</strong> <a href="' + escapeHtml(res.gatewayUrl) + '">Open the record</a></p><p>' + escapeHtml(record.product || "") + ', batch ' + escapeHtml(record.batch || "") + ', maker ' + escapeHtml(record.maker || "") + '.</p><p class="small">' + escapeHtml(matchText) + '</p>';
+  box.innerHTML = '<p><strong>Birth record from the ' + escapeHtml(recordSource) + '.</strong> <a href="' + escapeHtml(res.gatewayUrl) + '">Open the record</a></p><p>' + escapeHtml(record.product || "") + ', batch ' + escapeHtml(record.batch || "") + ', maker ' + escapeHtml(record.maker || "") + '.</p><p class="small">' + escapeHtml(matchText) + '</p>';
 }
 function escapeHtml(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -354,7 +371,8 @@ function updateConcealedNote() {
   var el = document.getElementById("concealedPackType");
   var note = document.getElementById("concealedNote");
   if (!el || !note || !window.TrueOriginIdentity) { return; }
-  note.textContent = TrueOriginIdentity.packTypeInfo(el.value).shopperInstruction;
+  var info = TrueOriginIdentity.packTypeInfo(el.value);
+  note.textContent = info ? info.shopperInstruction : "Unknown pack type. Choose a pack type from the list, it is never treated as a box.";
 }
 function doCheck() {
   var input = document.getElementById("codeInput").value;

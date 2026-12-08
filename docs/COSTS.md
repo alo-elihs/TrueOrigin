@@ -59,13 +59,30 @@ The deployer wallet held 0.0407 test POL after the deploy. The
 on chain verification test is blocked until a fresh faucet claim
 tops it up. See `docs/BLOCKCHAIN.md`.
 
+## Free hosting for a start, v0.9, dated 8 December 2026
+
+TrueOrigin starts free, no card, no spending. Every part that
+needs hosting, what free hosting it uses, its free limit, and
+when it would need paying:
+
+| Part | Free hosting used today | Free limit | When it would need paying |
+| --- | --- | --- | --- |
+| The site itself | GitHub Pages, free, live at `https://alo-elihs.github.io/TrueOrigin/` | 1 GB storage, 100 GB bandwidth a month, 10 builds an hour on the free tier | A custom domain, $10 to $15 a year, estimate, only if Abass buys one. No custom domain is needed to start. |
+| The relayer Worker | Cloudflare Workers, free tier, live at `https://trueorigin-relayer.trueorigin.workers.dev`, account Haybgold@gmail.com, no card | 100,000 requests a day, 10 ms CPU per request on the free tier, KV 1 GB storage, 100,000 reads and 1,000 writes a day | Past 100,000 requests a day, or past the KV free limits, Cloudflare Workers Paid is $5 a month. Nothing is paid until Abass approves the exact amount first. |
+| Product record storage, IPFS | Pinata free tier, 1 GB, or web3.storage free tier, with a free key the producer creates, no card | Pinata 1 GB storage, web3.storage free tier as set by the provider at the time | Past the free tier, paid pinning, price set by the provider at the time. No price is quoted here because none is chosen. |
+| Product record storage, no key | Free relayer store, Cloudflare Workers KV, through `POST /publish-record`, no key, no account | 100 KB per record, 1,000 records in the store | Past 1,000 records, the operator prunes old records by hand, or the producer publishes to IPFS with a free key instead. No payment. |
+| Product record storage, no key and no relayer | Downloadable JSON, kept by the producer, fetched from the site | No limit except the producer keeping the file | Never a payment, but the record is only as available as the producer keeping it. The page says so plainly. |
+| The chain | Polygon Amoy testnet, free, test POL free from the faucet | Faucet rate limit, about 1.0 POL per claim per wallet per day | Mainnet gas, see the table above, only after an audit and only after Abass approves the exact amount and timing. Mainnet is the end goal, not a start cost. |
+| Company registry checks | Companies House free REST API key, no card, live, plus free DNS over HTTPS and free GS1 checks | Companies House free tier, 600 requests per 5 minutes per key | No paid registry is used. Where a country has no free registry API, the check falls back to manual human review, never to a pass, and never to a rejection just because of the country. |
+| Any app | No app is built yet. The site is a web page, free on GitHub Pages, and it works on a phone browser with no install | No app cost | A native app, if one is ever built, would need a store account and hosting, quoted then, never assumed here. |
+
 ## The rest of the cost, per year unless stated
 
 | Line | Cost | Notes |
 | --- | --- | --- |
 | Domain, if one is bought | $10 to $15 a year, estimate | Registrar prices vary. No domain is bought yet, and no custom domain is needed: GitHub Pages hosting is free. |
 | Hosting, GitHub Pages | $0 | Static site, free tier. |
-| Relayer hosting | $0 on a free tier host | The relayer is built, not deployed. A free tier host is the plan; a paid tier has no price here because none is chosen and nothing is spent without approval. The relayer also pays gas, so its wallet needs funding: on Amoy that is free test POL, on mainnet it would be real POL at the rates above, per batch. |
+| Relayer hosting | $0, Cloudflare Workers free tier, live | The relayer is deployed live, v0.8.1, with automatic domain approval. The relayer also pays gas, so its wallet needs funding: on Amoy that is free test POL, on mainnet it would be real POL at the rates above, per batch. |
 | Gas, mainnet | See the table above | Only if and when Abass approves a mainnet deploy. No mainnet deploy is approved. |
 | Audit | No quote obtained, $0 spent | The contract is unaudited. A real audit must be quoted by an auditor before any pilot with real producers, and the quote must be approved before it is spent. No audit price is guessed here. |
 | GS1 company prefix | Not quoted here | GS1 licence fees vary by country and by the number of products. Check GS1 in the maker's country. A producer without a GS1 prefix can use the free fallback identifier in the proposal, so cost is not a gate. |

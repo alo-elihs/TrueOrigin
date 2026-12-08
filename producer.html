@@ -147,8 +147,22 @@ body.print-concealed #concealedSection{display:block}
 <select id="packType" onchange="updatePackNote()">
 <option value="box">Box, concealed code inside the pack, under a seal</option>
 <option value="bottle_cap">Bottle cap, concealed code under the cap, for water, soft drinks and other single exposed products</option>
-<option value="label_scratch">Label scratch, concealed code on the label, under a scratch layer</option>
+<option value="label_scratch">Label scratch, concealed code on the label, under a scratch layer, fits almost any unit</option>
+<option value="sachet">Sachet and pouch, concealed code inside the sachet, under the seal</option>
+<option value="sealed_bag">Sealed bag, concealed code inside the bag, under the seal</option>
+<option value="can">Can, concealed code inside the lid, under the pull tab</option>
+<option value="jar_tub">Jar and tub, concealed code inside the lid</option>
+<option value="tube">Tube, concealed code under the cap, inside the sealed crimp</option>
+<option value="blister_pack">Blister pack, concealed code on the inner foil backing, under a blister</option>
+<option value="carton_drink">Drink carton, Tetra Pak style, concealed code inside the top seal, under the cap</option>
+<option value="vial_ampoule">Vial and ampoule, concealed code on the label, under a scratch layer, no box to hide inside</option>
+<option value="drum_bulk">Drum and bulk container, concealed code inside the lid seal, on a sealed tag at the bung</option>
+<option value="loose_bulk">Loose and bulk, sold by weight, concealed code on the sales receipt or weigh label, no pack to hide inside</option>
+<option value="refill">Refill, concealed code inside the refill pouch, or on the sales receipt for your own container</option>
+<option value="foil_wrapped">Foil wrapped, concealed code inside the wrapper, under the foil</option>
+<option value="aerosol">Aerosol and spray can, concealed code under the cap</option>
 </select>
+<p class="small">A product that fits none of these uses Label scratch, a scratch panel sticks to almost any unit. Loose and bulk products have no pack, so the code lives on the sales receipt or weigh label, never inside a pack they do not have.</p>
 <p class="small" id="packTypeNote">Box: print the public QR on the outside of the box. Print the concealed code on a slip inside the pack, under the seal.</p>
 <button type="button" onclick="generateAndRegister()" data-i18n="registerBatchButton">5. Generate serials and register them on chain</button>
 <button type="button" onclick="registerViaRelayer()" class="secondary" data-i18n="registerRelayerButton">Register this batch through the relayer, no wallet</button>
@@ -161,13 +175,13 @@ body.print-concealed #concealedSection{display:block}
 <div id="concealedSection" style="display:none"></div>
 
 <div class="card noPrint">
-<h2 style="margin-top:0">Publish the birth record to IPFS</h2>
-<p class="small">The birth record JSON is the proof that matches the product hash on chain, but today it only lives in your download. Publishing it to IPFS means any shopper can fetch it by its CID, without you, and the scan page can check the hash against the chain. This needs a free Pinata JWT or a web3.storage token, your key, never shared, stored only in this browser. See <a href="docs/IPFS.md">docs/IPFS.md</a> for the exact free tier setup steps. With no key, this button tells you so plainly and keeps a local copy instead.</p>
-<label for="ipfsProvider">IPFS provider</label>
-<select id="ipfsProvider"><option value="pinata">Pinata, free tier, pinJSONToIPFS</option><option value="web3storage">web3.storage, free tier</option></select>
-<label for="ipfsKey">Your key, Pinata JWT or web3.storage token, stored only in this browser</label>
+<h2 style="margin-top:0">Publish the birth record, free for a start</h2>
+<p class="small">The birth record JSON is the proof that matches the product hash on chain, but today it only lives in your download. Publishing it means any shopper can fetch it without you, and the scan page can check the hash against the chain. Free for a start, in this order: with a free Pinata JWT or a web3.storage token it goes to IPFS, a permanent public copy, your key, never shared, stored only in this browser. With no key, and the relayer set, it goes to the free relayer store instead, no key, no account, hosted free on Cloudflare Workers KV, and the page says so plainly, it is NOT on IPFS. With neither, the record is kept as a downloadable JSON, and the page says so plainly, never claiming it is on IPFS when it is not. See <a href="docs/IPFS.md">docs/IPFS.md</a> for the exact free tier setup steps and the free limits.</p>
+<label for="ipfsProvider">Publish to</label>
+<select id="ipfsProvider"><option value="free">Free for a start, IPFS with a key, else the free relayer store</option><option value="pinata">Pinata, free tier, pinJSONToIPFS</option><option value="web3storage">web3.storage, free tier</option><option value="relayer">Free relayer store only, no key, not IPFS</option></select>
+<label for="ipfsKey">Your key, Pinata JWT or web3.storage token, stored only in this browser, leave blank for the free relayer store</label>
 <input id="ipfsKey" type="password" placeholder="Paste your key here, it never leaves this browser except to the IPFS provider you chose">
-<p><button type="button" onclick="publishRecordToIpfs()" data-i18n="publishIpfsButton">Publish record to IPFS</button> <button type="button" onclick="storeCidOnChain()" class="secondary">Store the CID on chain as a journey event</button></p>
+<p><button type="button" onclick="publishRecordToIpfs()" data-i18n="publishIpfsButton">Publish record free</button> <button type="button" onclick="storeCidOnChain()" class="secondary">Store the CID on chain as a journey event</button></p>
 <div id="ipfsStatus"><p class="small">No record published yet. Register a batch first.</p></div>
 </div>
 
@@ -194,7 +208,7 @@ body.print-concealed #concealedSection{display:block}
 <li>Step 1, connect your wallet and register as a maker, once.</li>
 <li>Step 2, verify your company if you want shoppers to see a full Green. Submit your evidence, claim your company prefix, and wait for a human reviewer. Unverified makers can still register, but their products show Amber, never Green.</li>
 <li>Step 3, fill in the product, choose the pack type, generate serials, and register the batch on chain. Wait for the transaction to confirm, then the labels appear.</li>
-<li>Step 4, print the public labels only. The print button for labels hides the concealed codes. Cut out the labels and stick one public QR on each unit, in the place the pack type says. Do the concealed codes in a separate, access controlled print run, step 4b, never on the same sheet as the public QR. Put each concealed code in the right place for that pack type, Box inside the pack under a seal, Bottle cap under the cap, Label scratch on the label under a scratch layer. Never print a concealed code where it can be seen before opening.</li>
+<li>Step 4, print the public labels only. The print button for labels hides the concealed codes. Cut out the labels and stick one public QR on each unit, in the place the pack type says. Do the concealed codes in a separate, access controlled print run, step 4b, never on the same sheet as the public QR. Put each concealed code in the right place for that pack type, for example Box inside the pack under a seal, Bottle cap under the cap, Label scratch on the label under a scratch layer, Sachet inside the sachet, Can inside the lid, Jar inside the lid, Tube under the cap, Blister pack on the inner foil, Drink carton inside the top seal, Vial on the label under a scratch layer, Drum inside the lid seal, Foil wrapped inside the wrapper, Aerosol under the cap. Loose and bulk products have no pack, so the code goes on the sales receipt or weigh label at the point of sale, never on the bin. Never print a concealed code where it can be seen before opening.</li>
 <li>Step 4b, concealed codes, confidential. The concealed codes appear in a separate section below only after you tick that you understand they must stay separate from the public labels. Download them as a separate confidential file, encrypted with a passphrase if you want, or print them as their own run. Do not email the plain file, do not leave the sheet on a shared printer, and do not share it with anyone who does not pack the product.</li>
 <li>Step 5, scan a label with the scan page. It reads the live contract and shows Green on first use. Then open the pack and check the concealed code as the second step.</li>
 <li>Step 6, download the record as JSON and keep it safe. The hash of that JSON is what is stored on chain, so the JSON is the proof that matches the chain. The public record holds the pack type and the concealed code hashes only, never the codes themselves. The codes live in their own confidential download. Publish the record to IPFS with the button below, so shoppers can fetch it without you, and store the CID on chain as a journey event.</li>
@@ -288,6 +302,7 @@ function updatePackNote() {
   var note = document.getElementById("packTypeNote");
   if (!el || !note || !window.TrueOriginIdentity) { return; }
   var info = TrueOriginIdentity.packTypeInfo(el.value);
+  if (!info) { note.textContent = "Unknown pack type. Choose a pack type from the list, it is never treated as a box."; return; }
   note.textContent = info.label + ": " + info.factoryInstruction;
 }
 function canonicalJson(product, serial) {
@@ -519,6 +534,7 @@ async function generateAndRegister() {
   var count = parseInt(document.getElementById("count").value, 10) || 10;
   var packType = document.getElementById("packType").value;
   var packInfo = TrueOriginIdentity.packTypeInfo(packType);
+  if (!packInfo) { alert("Pack type is not recognised. Choose a pack type from the list, it is never treated as a box."); return; }
   if (!TrueOriginIdentity.validateGTIN(gtin)) { alert("GTIN check digit does not match. Try 09506000134352 for honey or 09506000134369 for olive oil."); return; }
   if (!/^[A-Z]{4}$/.test(companyPrefix) || !/^[A-Z]{4}$/.test(productPrefix)) { alert("Company prefix and product prefix must each be exactly 4 letters, A to Z."); return; }
   var expiry = Math.floor(Date.parse(expiryText) / 1000);
@@ -720,6 +736,7 @@ function relayerFormBody() {
   var productPrefix = document.getElementById("productPrefix").value.trim().toUpperCase();
   var count = parseInt(document.getElementById("count").value, 10) || 10;
   var packType = document.getElementById("packType").value;
+  if (!TrueOriginIdentity.isValidPackType(packType)) { alert("Pack type is not recognised. Choose a pack type from the list, it is never treated as a box."); return null; }
   var email = document.getElementById("relayerEmail").value.trim();
   var mode = document.getElementById("relayerMode").value;
   if (!email || email.indexOf("@") < 0) { alert("Enter your company email in the relayer box first."); return null; }
@@ -910,29 +927,40 @@ function downloadRecord() {
   a.download = "trueorigin-record.json";
   a.click();
 }
-/* v0.8 IPFS publish. The key is pasted by the producer, stored
+/* v0.9 free publish. The key is pasted by the producer, stored
    only in this browser, and sent only to the provider chosen.
-   With no key the blocker says exactly what to do next, and the
-   record is kept locally instead. See docs/IPFS.md. */
+   Free for a start: IPFS with a key, else the free relayer store
+   with no key, else a plain blocker with the record kept locally
+   as a download. The result always says plainly where the record
+   is, IPFS or relayer store, never claiming IPFS when it is not.
+   See docs/IPFS.md. */
 async function publishRecordToIpfs() {
   var box = document.getElementById("ipfsStatus");
   if (!lastRecord) { box.innerHTML = '<p><strong>Register a batch first.</strong> There is no record to publish yet.</p>'; return; }
   if (!window.TrueOriginIpfs) { box.innerHTML = '<p><strong>IPFS code did not load.</strong> Check the page scripts and refresh.</p>'; return; }
   var provider = document.getElementById("ipfsProvider").value;
   var key = document.getElementById("ipfsKey").value.trim();
-  if (key) {
-    try { localStorage.setItem(provider === "pinata" ? "trueorigin_pinata_jwt" : "trueorigin_web3storage_token", key); } catch (e) { /* storage blocked, the key is used for this call only */ }
+  if (key && provider !== "relayer") {
+    try { localStorage.setItem(provider === "web3storage" ? "trueorigin_web3storage_token" : "trueorigin_pinata_jwt", key); } catch (e) { /* storage blocked, the key is used for this call only */ }
   }
-  box.innerHTML = '<p>Publishing the birth record to IPFS…</p>';
-  var opts = { provider: provider };
-  if (provider === "pinata") { opts.pinataJwt = key; }
-  else { opts.web3storageToken = key; }
-  var res = await TrueOriginIpfs.publishBirthRecord(lastRecord, opts);
+  box.innerHTML = '<p>Publishing the birth record free…</p>';
+  var opts = { relayerUrl: (typeof RELAYER_URL !== "undefined" ? RELAYER_URL : ""), hash: (lastRecord.productHashes && lastRecord.productHashes[0]) || "" };
+  if (provider === "pinata") { opts.provider = "pinata"; opts.pinataJwt = key; }
+  else if (provider === "web3storage") { opts.provider = "web3storage"; opts.web3storageToken = key; }
+  else if (provider === "relayer") { opts.provider = "relayer"; }
+  else { opts.provider = key ? "pinata" : "relayer"; if (key) { opts.pinataJwt = key; } }
+  var res = await TrueOriginIpfs.publishBirthRecordFree(lastRecord, opts);
   if (!res.ok) {
     var saved = TrueOriginIpfs.saveLocalFallback(lastRecord);
-    box.innerHTML = '<p><strong>IPFS publish blocked: ' + escapeHtml(res.detail || res.error) + '</strong></p><p class="small">Next step: ' + (res.error === "ipfs-no-key"
-      ? 'create a free Pinata account, make a JWT in API Keys, paste it in the key box above, and press Publish again. Exact steps are in docs/IPFS.md. No account was created by this page.'
+    box.innerHTML = '<p><strong>Publish blocked: ' + escapeHtml(res.detail || res.error) + '</strong></p><p class="small">Next step: ' + (res.error === "ipfs-no-key-no-relayer"
+      ? 'create a free Pinata account, make a JWT in API Keys, paste it in the key box above, and press Publish again, or set the relayer URL. Exact steps are in docs/IPFS.md. No account was created by this page. This record is NOT on IPFS.'
       : 'check the key and your connection, then press Publish again.') + (saved ? ' The record is kept in this browser under ' + escapeHtml(saved) + ' until it is published.' : '') + '</p>';
+    return;
+  }
+  if (res.storage === "relayer") {
+    lastRecord.relayerRecordHash = res.hash;
+    lastRecord.relayerRecordUrl = res.url;
+    box.innerHTML = '<p><strong>Published free to the relayer store, NOT on IPFS.</strong><br>Record hash: <span class="mono">' + escapeHtml(res.hash) + '</span><br>Record: <a href="' + escapeHtml(res.url) + '">' + escapeHtml(res.url) + '</a><br>Shoppers can now fetch the record with no key and no account. Free limit: 100 KB per record, 1,000 records in the store. For a permanent public copy, publish the same record to IPFS with a free Pinata JWT or web3.storage token, see docs/IPFS.md.</p>';
     return;
   }
   lastIpfsCid = res.cid;

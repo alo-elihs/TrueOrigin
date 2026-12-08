@@ -238,6 +238,42 @@ test("IPFS publish to Pinata returns the CID with a stub fetch", async () => {
   assert.match(r.gatewayUrl, /^https:\/\/ipfs\.io\/ipfs\//);
 });
 
+test("free publish with no key and no relayer keeps the record local and says so plainly", async () => {
+  const r = await Ipfs.publishBirthRecordFree({ gtin: GTIN, serial: "HON2026A001" }, { fetchImpl: async () => { throw new Error("must not be called"); } });
+  assert.equal(r.ok, false);
+  assert.equal(r.error, "ipfs-no-key-no-relayer");
+  assert.match(r.detail, /NOT on IPFS/);
+});
+
+test("free publish with no key uses the relayer store, and says it is not IPFS", async () => {
+  const record = { gtin: GTIN, serial: "HON2026A001", product: "Wildflower Honey 500g" };
+  const stubFetch = async (url, opts) => {
+    assert.match(url, /publish-record$/);
+    const body = JSON.parse(opts.body);
+    assert.equal(body.record.serial, "HON2026A001");
+    assert.equal(body.record.concealedCodes, undefined);
+    return { ok: true, status: 200, json: async () => ({ ok: true, hash: "0x" + "a".repeat(64), url: "/record/0x" + "a".repeat(64), storage: "relayer" }) };
+  };
+  const r = await Ipfs.publishBirthRecordFree(record, { relayerUrl: "https://trueorigin-relayer.trueorigin.workers.dev", fetchImpl: stubFetch });
+  assert.equal(r.ok, true);
+  assert.equal(r.storage, "relayer");
+  assert.match(r.note, /NOT on IPFS/);
+  const fetched = await Ipfs.fetchBirthRecordFromRelayer("https://trueorigin-relayer.trueorigin.workers.dev", "0x" + "a".repeat(64), { fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ record }) }) });
+  assert.equal(fetched.ok, true);
+  assert.deepEqual(fetched.record, record);
+});
+
+test("free publish with a key still goes to IPFS first", async () => {
+  const stubFetch = async (url) => {
+    assert.match(url, /pinata/);
+    return { ok: true, status: 200, json: async () => ({ IpfsHash: "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi" }) };
+  };
+  const r = await Ipfs.publishBirthRecordFree({ gtin: GTIN, serial: "HON2026A001" }, { pinataJwt: "test-jwt", fetchImpl: stubFetch });
+  assert.equal(r.ok, true);
+  assert.equal(r.storage, "ipfs");
+  assert.equal(r.cid, "bafybeigdyrzt5sfp7udm7hu76uh7y26nf3efuylqabf3oclgtqy55fbzdi");
+});
+
 test("IPFS fetch by CID tries public gateways and returns the record", async () => {
   const record = { gtin: GTIN, serial: "HON2026A001", product: "Wildflower Honey 500g" };
   const stubFetch = async () => ({ ok: true, status: 200, json: async () => record });

@@ -87,7 +87,7 @@ and in `scripts/register-demo.mjs`, before any transaction is sent.
 A public QR alone is not proof, because a plain QR can be photocopied perfectly.
 
 1. Public QR on the outside. It shows origin, journey, batch, expiry, lab results and certificates. Anyone can read it.
-2. Concealed code inside the pack. It is hidden until the pack is opened. It can be used only once. The first check is recorded. A second check is flagged as already used.
+2. Concealed code inside the pack. It is hidden until the pack is opened. It can be used only once. The first check is recorded. A second check is flagged as already used. v0.9 covers 16 pack types, in `core/identity.js`, each with a public QR placement, a concealed location, a factory instruction, and a shopper instruction, and an unknown pack type is rejected, never silently treated as a box. Loose and bulk products have no pack, so the code lives on the sales receipt or weigh label at the point of sale.
 3. In v0.1, the concealed code is modelled in the demo data, with serial HON2026A003 already used. The producer tool notes that a real concealed code would be printed inside the pack, under a seal. The full concealed code flow is a planned addition for v0.2.
 
 ## Ledger

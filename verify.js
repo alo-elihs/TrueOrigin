@@ -574,6 +574,9 @@
     var pack = (global.TrueOriginIdentity && global.TrueOriginIdentity.packTypeInfo)
       ? global.TrueOriginIdentity.packTypeInfo(packType || "box")
       : { id: "box", label: "Box", placement: "Inside the pack, under a seal" };
+    if (!pack) {
+      return { ok: false, status: "invalid-pack-type", title: "Pack type is not recognised", detail: "The pack type '" + String(packType || "") + "' is not one of the TrueOrigin pack types. Choose a pack type from the list on the scan page and try again. An unknown pack type is never treated as a box." };
+    }
     if (!s) { return { ok: false, status: "missing", title: "No serial to check", detail: "Check the public QR first, then enter the concealed code." }; }
     if (c.length !== 8 || !/^[A-Z0-9]{8}$/.test(c)) {
       return { ok: false, status: "bad-format", title: "That code does not look right", detail: "A concealed code is 8 characters, letters A to Z plus digits 0 to 9. Check the code " + pack.placement.toLowerCase() + " and try again.", packType: pack.id, placement: pack.placement };

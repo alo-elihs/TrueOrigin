@@ -256,7 +256,7 @@ test("health endpoint returns the relayer identity, contract, and spend cap", as
   assert.equal(res.status, 200);
   assert.equal(res.json.ok, true);
   assert.equal(res.json.service, "trueorigin-relayer");
-  assert.equal(res.json.version, "0.8.0");
+  assert.equal(res.json.version, "0.9.0");
   assert.equal(res.json.chainId, 80002);
   assert.equal(res.json.contract, CONTRACT_ADDRESS_DEFAULT);
   assert.equal(res.json.authRequired, true);
@@ -1282,4 +1282,47 @@ test("v0.8.1: a failed automatic check does not auto approve a Verified maker", 
   assert.equal(live.status, 403);
   assert.equal(live.json.error, "verification-check-failed");
   assert.equal(chain.state.batchCalls.length, 0);
+});
+
+test("v0.9: free publish-record stores a public record, no key, and serves it back, not IPFS", async () => {
+  const { relayer } = makeRelayer({ approvedDomains: [] });
+  const hash = "0x" + "c".repeat(64);
+  const record = { gtin: HONEY_GTIN, serial: "HON2026A001", product: "Wildflower Honey 500g", maker: "Sunrise Bee Farm", batch: "HON2026A" };
+  const published = await call(relayer, "POST", "/publish-record", { record, hash });
+  assert.equal(published.status, 200, JSON.stringify(published.json));
+  assert.equal(published.json.storage, "relayer");
+  assert.match(published.json.note, /NOT on IPFS/);
+  assert.equal(published.json.hash, hash);
+  const fetched = await call(relayer, "GET", "/record/" + hash, null);
+  assert.equal(fetched.status, 200, JSON.stringify(fetched.json));
+  assert.deepEqual(fetched.json.record, record);
+  assert.equal(fetched.json.storage, "relayer");
+  const missing = await call(relayer, "GET", "/record/0x" + "d".repeat(64), null);
+  assert.equal(missing.status, 404);
+});
+
+test("v0.9: publish-record refuses concealed codes and a record over 100 KB", async () => {
+  const { relayer } = makeRelayer({ approvedDomains: [] });
+  const withCodes = await call(relayer, "POST", "/publish-record", { record: { gtin: HONEY_GTIN, concealedCodes: [{ serial: "HON2026A001", concealedCode: "A1B2C3D4" }] }, hash: "0x" + "e".repeat(64) });
+  assert.equal(withCodes.status, 400);
+  assert.equal(withCodes.json.error, "invalid-record");
+  const big = await call(relayer, "POST", "/publish-record", { record: { gtin: HONEY_GTIN, filler: "x".repeat(101 * 1024) }, hash: "0x" + "f".repeat(64) });
+  assert.equal(big.status, 400);
+  assert.equal(big.json.error, "record-too-large");
+});
+
+test("v0.9: register-batch rejects every new pack type list error, and accepts a new pack type", async () => {
+  const { relayer, chain } = makeRelayer({ approvedDomains: [], checksOverrides: PASS_OVERRIDES });
+  const { wallet } = await setupLiveMaker(relayer, chain, {
+    name: "Sunrise Bee Farm", email: "packs@sunrisebee.example", domain: "sunrisebee.example",
+    companyPrefix: "SUNR", gs1Prefix: "9506000", businessReg: "12345678", country: "GB",
+  });
+  const bad = await authed(relayer, "/register-batch", batchBody("packs@sunrisebee.example", { packType: "crate", domainToken: "TO-TESTTOKEN" }), wallet, "packs@sunrisebee.example");
+  assert.equal(bad.status, 400);
+  assert.equal(bad.json.error, "invalid-pack-type");
+  assert.match(bad.json.detail, /sachet/);
+  assert.match(bad.json.detail, /loose_bulk/);
+  const good = await authed(relayer, "/register-batch", batchBody("packs@sunrisebee.example", { packType: "sachet", domainToken: "TO-TESTTOKEN" }), wallet, "packs@sunrisebee.example");
+  assert.equal(good.status, 200, JSON.stringify(good.json));
+  assert.equal(good.json.packType, "sachet");
 });
