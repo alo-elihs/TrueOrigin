@@ -13,7 +13,9 @@ const input = {
   language: "Solidity",
   sources: { "ProductRegistry.sol": { content: source } },
   settings: {
-    optimizer: { enabled: true, runs: 200 },
+    /* v0.4: runs 1 optimises for code size. At runs 200 the contract is over the 24KB Spurious Dragon limit and may not deploy. */
+    optimizer: { enabled: true, runs: 1 },
+    viaIR: true,
     outputSelection: { "*": { "*": ["abi", "evm.bytecode.object"] } },
   },
 };
