@@ -54,12 +54,14 @@ main{max-width:100%;padding:0}
 <input id="expiry" value="20 Nov 2028">
 <label for="labResult">Lab result</label>
 <textarea id="labResult" rows="2">Passed. Moisture 17.2 percent. No added sugar found.</textarea>
-<label for="prefix">Serial prefix, 3 letters</label>
-<input id="prefix" value="HON" maxlength="3">
+<label for="companyPrefix">Company prefix, 4 letters, fixed at maker onboarding</label>
+<input id="companyPrefix" value="SUNR" maxlength="4">
+<label for="productPrefix">Product prefix, 4 letters, tied to the GTIN</label>
+<input id="productPrefix" value="HONE" maxlength="4">
 <label for="count">How many labels</label>
 <select id="count"><option>10</option><option>5</option><option>20</option></select>
 <button type="button" onclick="generateLabels()">Generate 10 unique serials and QR labels</button>
-<p class="small">Each serial is unique, with crypto random characters. The QR code is a GS1 Digital Link, so it works at checkout and on a phone. The concealed single use code is not printed here in the demo. In a real launch it would be printed inside the pack, under a seal.</p>
+<p class="small">Each serial is wallet style, 24 characters: 4 company prefix plus 4 product prefix plus 12 crypto random characters plus a 4 character checksum. The checksum is the SHA 256 hash of the first 20 characters, so a typo or a forged serial fails the check before any ledger lookup. The QR code is a GS1 Digital Link, so it works at checkout and on a phone. The concealed single use code is not printed here in the demo. In a real launch it would be printed inside the pack, under a seal.</p>
 </div>
 
 <div id="output"></div>
@@ -82,7 +84,7 @@ main{max-width:100%;padding:0}
 <script src="verify.js"></script>
 <script>
 var lastRecord = null;
-function generateLabels() {
+async function generateLabels() {
   var maker = document.getElementById("maker").value.trim();
   var makerLocation = document.getElementById("makerLocation").value.trim();
   var product = document.getElementById("product").value.trim();
@@ -91,13 +93,24 @@ function generateLabels() {
   var produced = document.getElementById("produced").value.trim();
   var expiry = document.getElementById("expiry").value.trim();
   var labResult = document.getElementById("labResult").value.trim();
-  var prefix = document.getElementById("prefix").value.trim().toUpperCase() || "TRU";
+  var companyPrefix = document.getElementById("companyPrefix").value.trim().toUpperCase();
+  var productPrefix = document.getElementById("productPrefix").value.trim().toUpperCase();
   var count = parseInt(document.getElementById("count").value, 10) || 10;
   if (!TrueOriginIdentity.validateGTIN(gtin)) {
     alert("GTIN check digit does not match. Try 09506000134352 for honey or 09506000134369 for olive oil.");
     return;
   }
-  var serials = TrueOriginIdentity.generateSerials(prefix, count, 1);
+  if (!/^[A-Z]{4}$/.test(companyPrefix) || !/^[A-Z]{4}$/.test(productPrefix)) {
+    alert("Company prefix and product prefix must each be exactly 4 letters, A to Z.");
+    return;
+  }
+  var serials = await TrueOriginIdentity.generateWalletSerials(companyPrefix, productPrefix, count);
+  var checks = await Promise.all(serials.map(function (s) { return TrueOriginIdentity.verifySerialChecksum(s); }));
+  var bad = checks.filter(function (c) { return !c.checksumValid; });
+  if (bad.length > 0) {
+    alert("Serial checksum check failed for " + bad.length + " serials. Please generate again.");
+    return;
+  }
   var record = TrueOriginIdentity.createBirthRecord({ serial: serials[0], gtin: gtin, product: product, maker: maker, makerLocation: makerLocation, batch: batch, produced: produced, expiry: expiry, labResult: labResult, certificates: [] });
   record.serials = serials;
   lastRecord = record;
