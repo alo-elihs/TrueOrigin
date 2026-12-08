@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TrueOrigin producer tool, register a batch</title>
-<meta name="description" content="Register a batch with only a phone and a printer. Generate unique serials and print QR labels.">
+<title>TrueOrigin producer tool, register a batch live on chain</title>
+<meta name="description" content="Register a real batch on Polygon Amoy. Connect a wallet, generate unique serials, register them on chain, print QR labels.">
 <style>
 body{margin:0;font-family:system-ui,Arial,sans-serif;background:#f7f5ef;color:#14201a;line-height:1.6}
 header{background:#0f3d2e;color:#fff;padding:20px}
@@ -14,11 +14,15 @@ main{max-width:760px;margin:0 auto;padding:20px}
 label{display:block;font-weight:700;margin-top:12px}
 input,select,textarea{width:100%;box-sizing:border-box;padding:11px;border:1px solid #9aa89d;border-radius:10px;font-size:16px}
 button{background:#0f3d2e;color:#fff;border:0;padding:13px 20px;border-radius:10px;font-weight:700;font-size:16px;cursor:pointer;margin-top:14px}
+button.secondary{background:#fff;color:#0f3d2e;border:2px solid #0f3d2e}
 .labelGrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .qrLabel{border:2px solid #14201a;border-radius:10px;padding:12px;text-align:center;break-inside:avoid}
 .qrLabel p{margin:6px 0;font-size:13px}
 .small{font-size:14px;color:#4a5a50}
 a{color:#0f3d2e}
+.mono{word-break:break-all;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.badge{display:inline-block;background:#147a3d;color:#fff;border-radius:20px;padding:4px 12px;font-size:14px;font-weight:700}
+.badgeOpen{background:#a86a00}
 @media print{
 body{background:#fff}
 header,.noPrint{display:none}
@@ -32,11 +36,27 @@ main{max-width:100%;padding:0}
 <header>
 <main style="padding:0">
 <p style="margin:0"><a href="index.html">TRUEORIGIN</a></p>
-<h1 style="margin:6px 0 0;font-size:26px">Producer tool</h1>
-<p style="margin:4px 0 0;opacity:.92">Register a batch with only a phone and a printer. Print QR labels, then scan them to check.</p>
+<h1 style="margin:6px 0 0;font-size:26px">Producer tool, live</h1>
+<p style="margin:4px 0 0;opacity:.92">Register a real batch on Polygon Amoy. Connect a wallet, generate serials, register them on chain, print QR labels. Shoppers can scan them live at once.</p>
+<p style="margin:8px 0 0"><span class="badge">LIVE, Amoy testnet</span> <span class="small" style="color:#fff">Testnet, not mainnet. Test POL has no real value. A producer needs a little test POL for gas, free from the faucet.</span></p>
 </main>
 </header>
 <main>
+<div class="card noPrint">
+<h2 style="margin-top:0">1. Connect your wallet</h2>
+<p class="small">Use MetaMask or any wallet that works in your browser. The producer page never sees your private key. Your wallet signs the birth record and pays the gas, in test POL on Amoy.</p>
+<p><button type="button" onclick="connectWallet()">Connect wallet</button></p>
+<div id="walletStatus"><p class="small">Not connected yet.</p></div>
+<p class="small">No wallet? Install MetaMask, then come back here. Low on test POL? Get free test POL from the <a href="https://faucet.polygon.technology" target="_blank" rel="noopener">Polygon faucet</a>, select Amoy and token POL.</p>
+</div>
+
+<div class="card noPrint">
+<h2 style="margin-top:0">2. Register as a maker</h2>
+<p class="small">Any producer can register as a maker, with no owner approval needed to start. You are an open maker until the owner verifies you. The scan page shows the difference, so shoppers can tell a verified maker from an open maker.</p>
+<p><button type="button" onclick="registerMaker()">Register as a maker with the name above</button></p>
+<div id="makerStatus"><p class="small">Maker status is checked after you connect.</p></div>
+</div>
+
 <div class="card noPrint">
 <label for="maker">Maker name</label>
 <input id="maker" value="Sunrise Bee Farm">
@@ -60,8 +80,9 @@ main{max-width:100%;padding:0}
 <input id="productPrefix" value="HONE" maxlength="4">
 <label for="count">How many labels</label>
 <select id="count"><option>10</option><option>5</option><option>20</option></select>
-<button type="button" onclick="generateLabels()">Generate 10 unique serials and QR labels</button>
-<p class="small">Each serial is wallet style, 24 characters: 4 company prefix plus 4 product prefix plus 12 crypto random characters plus a 4 character checksum. The checksum is the SHA 256 hash of the first 20 characters, so a typo or a forged serial fails the check before any ledger lookup. The QR code is a GS1 Digital Link, so it works at checkout and on a phone. The concealed single use code is not printed here in the demo. In a real launch it would be printed inside the pack, under a seal.</p>
+<button type="button" onclick="generateAndRegister()">Generate serials and register them on chain</button>
+<p class="small">Each serial is wallet style, 24 characters: 4 company prefix plus 4 product prefix plus 12 crypto random characters plus a 4 character checksum. The checksum is the SHA 256 hash of the first 20 characters, so a typo or a forged serial fails the check before any ledger lookup. The QR code is a GS1 Digital Link, so it works at checkout and on a phone. Registration is one batch transaction for all the serials, so a producer pays gas once per batch, not once per unit. The concealed single use code is not printed here yet. In a real launch it would be printed inside the pack, under a seal.</p>
+<div id="registerStatus"></div>
 </div>
 
 <div id="output"></div>
@@ -69,75 +90,206 @@ main{max-width:100%;padding:0}
 <div class="card noPrint">
 <h2 style="margin-top:0">How to use the labels</h2>
 <ol>
+<li>Connect your wallet and register as a maker, once.</li>
+<li>Fill in the product, generate serials, and register the batch on chain. Wait for the transaction to confirm, then the labels appear.</li>
 <li>Print this page. Cut out the labels and stick one on each unit.</li>
-<li>Scan a label with the scan page to check it shows Green on first use.</li>
-<li>Keep the batch record safe. In the demo the record is saved in your browser only.</li>
-<li>Download the record as JSON to share it with a buyer or a lab.</li>
+<li>Scan a label with the scan page. It reads the live contract and shows Green on first use.</li>
+<li>Download the record as JSON and keep it safe. The hash of that JSON is what is stored on chain, so the JSON is the proof that matches the chain. A future version will also publish the JSON to IPFS, so shoppers can fetch it without you.</li>
 </ol>
-<p><button type="button" onclick="window.print()">Print labels</button> <button type="button" onclick="downloadRecord()" style="background:#fff;color:#0f3d2e;border:2px solid #0f3d2e">Download record as JSON</button></p>
+<p><button type="button" onclick="window.print()">Print labels</button> <button type="button" onclick="downloadRecord()" class="secondary">Download record as JSON</button></p>
 <p><a href="index.html">Back to home</a> | <a href="scan.html">Scan page</a></p>
 </div>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
 <script src="core/identity.js"></script>
 <script src="core/ledger.js"></script>
 <script src="verify.js"></script>
 <script>
+var CHAIN = {
+  name: "Polygon Amoy",
+  chainId: 80002,
+  chainIdHex: "0x13882",
+  address: "0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5",
+  explorer: "https://amoy.polygonscan.com",
+  rpc: "https://polygon-amoy-bor-rpc.publicnode.com",
+  abi: [
+    "function registerMaker(string name) external",
+    "function makerInfo(address maker) view returns (bool approved, bool verified, bool openMaker, string name)",
+    "function isMaker(address maker) view returns (bool)",
+    "function isVerifiedMaker(address maker) view returns (bool)",
+    "function birthMessageHash(string gtin, string serial, bytes32 productHash, string batch, uint64 expiry) view returns (bytes32)",
+    "function registerBatch(string[] gtins, string[] serials, bytes32[] productHashes, string[] batches, uint64[] expiries, bytes[] signatures) external returns (bytes32[])",
+    "function getProduct(string gtin, string serial) view returns (tuple(string gtin, string serial, bytes32 serialHash, bytes32 productHash, address maker, string batch, uint64 expiry, uint64 registeredAt, bool deactivated, string deactivatedReason, bool concealedUsed, uint256 scanCount, bytes signature, address signer))"
+  ]
+};
+var connectedSigner = null;
+var connectedAddress = null;
+var connectedContract = null;
 var lastRecord = null;
-async function generateLabels() {
+var lastTx = null;
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function canonicalJson(product, serial) {
+  return JSON.stringify({
+    gtin: product.gtin,
+    serial: serial,
+    product: product.name,
+    maker: product.maker,
+    makerLocation: product.makerLocation,
+    batch: product.batch,
+    produced: product.produced,
+    expiry: product.expiry,
+    labResult: product.labResult,
+    certificates: product.certificates
+  });
+}
+async function connectWallet() {
+  var box = document.getElementById("walletStatus");
+  if (!window.ethereum) {
+    box.innerHTML = '<p><strong>No wallet found in this browser.</strong> Install MetaMask, then refresh this page and try again.</p>';
+    return;
+  }
+  if (!window.ethers) {
+    box.innerHTML = '<p><strong>The chain library did not load.</strong> Check your connection and refresh.</p>';
+    return;
+  }
+  try {
+    var provider = new ethers.BrowserProvider(window.ethereum);
+    var network = await provider.getNetwork();
+    if (String(network.chainId) !== String(CHAIN.chainId)) {
+      try {
+        await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: CHAIN.chainIdHex }] });
+      } catch (switchErr) {
+        if (switchErr && switchErr.code === 4902) {
+          await window.ethereum.request({ method: "wallet_addEthereumChain", params: [{ chainId: CHAIN.chainIdHex, chainName: "Polygon Amoy", nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 }, rpcUrls: [CHAIN.rpc, "https://rpc-amoy.polygon.technology"], blockExplorerUrls: [CHAIN.explorer] }] });
+        } else { throw switchErr; }
+      }
+      provider = new ethers.BrowserProvider(window.ethereum);
+    }
+    connectedSigner = await provider.getSigner();
+    connectedAddress = await connectedSigner.getAddress();
+    connectedContract = new ethers.Contract(CHAIN.address, CHAIN.abi, connectedSigner);
+    var balance = await provider.getBalance(connectedAddress);
+    var balancePol = ethers.formatEther(balance);
+    var makerInfo = await connectedContract.makerInfo(connectedAddress);
+    box.innerHTML = '<p><strong>Connected:</strong> <span class="mono">' + escapeHtml(connectedAddress) + '</span><br>Network: Polygon Amoy, chain id 80002<br>Balance: ' + escapeHtml(balancePol) + ' POL' + (parseFloat(balancePol) < 0.05 ? ' <strong>Low. Get free test POL from the faucet before you register a batch.</strong>' : '') + '</p>';
+    var makerBox = document.getElementById("makerStatus");
+    if (makerInfo[0]) {
+      makerBox.innerHTML = '<p><span class="badge' + (makerInfo[1] ? '' : ' badgeOpen') + '">' + (makerInfo[1] ? 'Verified maker' : 'Open maker') + '</span> ' + escapeHtml(makerInfo[3] || "") + '<br><span class="small">Address ' + escapeHtml(connectedAddress) + ' is registered as a maker on chain.</span></p>';
+    } else {
+      makerBox.innerHTML = '<p><strong>Not registered as a maker yet.</strong> Use the Register as a maker button above, with your maker name.</p>';
+    }
+  } catch (e) {
+    box.innerHTML = '<p><strong>Could not connect.</strong> ' + escapeHtml(e && e.message ? e.message : "Unknown error") + '</p>';
+  }
+}
+async function registerMaker() {
+  var box = document.getElementById("makerStatus");
+  if (!connectedContract || !connectedAddress) {
+    box.innerHTML = '<p><strong>Connect your wallet first.</strong></p>';
+    return;
+  }
+  var name = document.getElementById("maker").value.trim();
+  if (!name) { box.innerHTML = '<p><strong>Enter a maker name first.</strong></p>'; return; }
+  try {
+    var info = await connectedContract.makerInfo(connectedAddress);
+    if (info[0]) { box.innerHTML = '<p><strong>Already registered as a maker.</strong> ' + (info[1] ? 'Verified maker.' : 'Open maker.') + '</p>'; return; }
+    box.innerHTML = '<p>Registering as a maker. Confirm in your wallet…</p>';
+    var tx = await connectedContract.registerMaker(name);
+    box.innerHTML = '<p>Transaction sent: <a class="mono" href="' + CHAIN.explorer + '/tx/' + tx.hash + '">' + escapeHtml(tx.hash) + '</a><br>Waiting for confirmation…</p>';
+    await tx.wait();
+    box.innerHTML = '<p><span class="badge badgeOpen">Open maker</span> Registered on chain. Transaction: <a class="mono" href="' + CHAIN.explorer + '/tx/' + tx.hash + '">' + escapeHtml(tx.hash) + '</a><br><span class="small">You are an open maker until the owner verifies you. You can register products now.</span></p>';
+  } catch (e) {
+    box.innerHTML = '<p><strong>Maker registration failed.</strong> ' + escapeHtml(e && e.message ? e.message : "Unknown error") + '</p>';
+  }
+}
+async function generateAndRegister() {
+  var status = document.getElementById("registerStatus");
+  if (!connectedContract || !connectedAddress || !connectedSigner) {
+    status.innerHTML = '<p><strong>Connect your wallet first.</strong></p>';
+    return;
+  }
+  if (!window.ethers) { status.innerHTML = '<p><strong>The chain library did not load.</strong></p>'; return; }
   var maker = document.getElementById("maker").value.trim();
   var makerLocation = document.getElementById("makerLocation").value.trim();
   var product = document.getElementById("product").value.trim();
   var gtin = document.getElementById("gtin").value.trim();
   var batch = document.getElementById("batch").value.trim();
   var produced = document.getElementById("produced").value.trim();
-  var expiry = document.getElementById("expiry").value.trim();
+  var expiryText = document.getElementById("expiry").value.trim();
   var labResult = document.getElementById("labResult").value.trim();
   var companyPrefix = document.getElementById("companyPrefix").value.trim().toUpperCase();
   var productPrefix = document.getElementById("productPrefix").value.trim().toUpperCase();
   var count = parseInt(document.getElementById("count").value, 10) || 10;
-  if (!TrueOriginIdentity.validateGTIN(gtin)) {
-    alert("GTIN check digit does not match. Try 09506000134352 for honey or 09506000134369 for olive oil.");
-    return;
-  }
-  if (!/^[A-Z]{4}$/.test(companyPrefix) || !/^[A-Z]{4}$/.test(productPrefix)) {
-    alert("Company prefix and product prefix must each be exactly 4 letters, A to Z.");
-    return;
-  }
-  var serials = await TrueOriginIdentity.generateWalletSerials(companyPrefix, productPrefix, count);
-  var checks = await Promise.all(serials.map(function (s) { return TrueOriginIdentity.verifySerialChecksum(s); }));
-  var bad = checks.filter(function (c) { return !c.checksumValid; });
-  if (bad.length > 0) {
-    alert("Serial checksum check failed for " + bad.length + " serials. Please generate again.");
-    return;
-  }
-  var record = TrueOriginIdentity.createBirthRecord({ serial: serials[0], gtin: gtin, product: product, maker: maker, makerLocation: makerLocation, batch: batch, produced: produced, expiry: expiry, labResult: labResult, certificates: [] });
-  record.serials = serials;
-  lastRecord = record;
-  TrueOriginIdentity.sha256Hex(JSON.stringify(record)).then(function (hash) {
-    var data = TrueOriginLedger.load();
-    TrueOriginLedger.addRecord(data, record, hash);
+  if (!TrueOriginIdentity.validateGTIN(gtin)) { alert("GTIN check digit does not match. Try 09506000134352 for honey or 09506000134369 for olive oil."); return; }
+  if (!/^[A-Z]{4}$/.test(companyPrefix) || !/^[A-Z]{4}$/.test(productPrefix)) { alert("Company prefix and product prefix must each be exactly 4 letters, A to Z."); return; }
+  var expiry = Math.floor(Date.parse(expiryText) / 1000);
+  if (!expiry || expiry * 1000 <= Date.now()) { alert("Expiry date must be in the future. Use a date like 20 Nov 2028."); return; }
+  try {
+    var info = await connectedContract.makerInfo(connectedAddress);
+    if (!info[0]) { status.innerHTML = '<p><strong>You are not registered as a maker yet.</strong> Use the Register as a maker button first.</p>'; return; }
+    status.innerHTML = '<p>Generating ' + count + ' serials and checking their checksums…</p>';
+    var serials = await TrueOriginIdentity.generateWalletSerials(companyPrefix, productPrefix, count);
+    var checks = await Promise.all(serials.map(function (s) { return TrueOriginIdentity.verifySerialChecksum(s); }));
+    if (checks.some(function (c) { return !c.checksumValid; })) { status.innerHTML = '<p><strong>Serial checksum check failed. Please generate again.</strong></p>'; return; }
+    var productInfo = { name: product, maker: maker, makerLocation: makerLocation, gtin: gtin, batch: batch, produced: produced, expiry: expiryText, labResult: labResult, certificates: [] };
+    var gtins = [];
+    var hashes = [];
+    var batches = [];
+    var expiries = [];
+    var signatures = [];
+    status.innerHTML = '<p>Signing each birth record in your wallet…</p>';
+    for (var i = 0; i < serials.length; i++) {
+      var json = canonicalJson(productInfo, serials[i]);
+      var productHash = ethers.keccak256(ethers.toUtf8Bytes(json));
+      var messageHash = await connectedContract.birthMessageHash(gtin, serials[i], productHash, batch, expiry);
+      var signature = await connectedSigner.signMessage(ethers.getBytes(messageHash));
+      gtins.push(gtin);
+      hashes.push(productHash);
+      batches.push(batch);
+      expiries.push(expiry);
+      signatures.push(signature);
+    }
+    status.innerHTML = '<p>Registering ' + serials.length + ' units on chain in one batch transaction. Confirm in your wallet…</p>';
+    var tx = await connectedContract.registerBatch(gtins, serials, hashes, batches, expiries, signatures);
+    status.innerHTML = '<p>Transaction sent: <a class="mono" href="' + CHAIN.explorer + '/tx/' + tx.hash + '">' + escapeHtml(tx.hash) + '</a><br>Waiting for confirmation…</p>';
+    var receipt = await tx.wait();
+    lastTx = { hash: tx.hash, block: receipt.blockNumber, contract: CHAIN.address };
+    var record = TrueOriginIdentity.createBirthRecord({ serial: serials[0], gtin: gtin, product: product, maker: maker, makerLocation: makerLocation, batch: batch, produced: produced, expiry: expiryText, labResult: labResult, certificates: [] });
+    record.serials = serials;
+    record.productHashes = hashes;
+    record.contract = CHAIN.address;
+    record.registerTx = tx.hash;
+    record.registerBlock = receipt.blockNumber;
+    record.makerAddress = connectedAddress;
+    lastRecord = record;
+    status.innerHTML = '<p><strong>Registered on chain.</strong> ' + serials.length + ' units, batch ' + escapeHtml(batch) + ', block ' + receipt.blockNumber + '.<br>Transaction: <a class="mono" href="' + CHAIN.explorer + '/tx/' + tx.hash + '">' + escapeHtml(tx.hash) + '</a><br>Contract: <a class="mono" href="' + CHAIN.explorer + '/address/' + CHAIN.address + '">' + escapeHtml(CHAIN.address) + '</a></p>';
     var out = document.getElementById("output");
-    out.innerHTML = '<div class="card"><h2 style="margin-top:0">Labels for ' + product + '</h2><p>Maker: ' + maker + ', ' + makerLocation + '<br>Batch: ' + batch + ' | Produced: ' + produced + ' | Expiry: ' + expiry + '<br>Record hash: ' + hash.slice(0, 24) + '...</p><div class="labelGrid" id="labelGrid"></div></div>';
+    out.innerHTML = '<div class="card"><h2 style="margin-top:0">Labels for ' + escapeHtml(product) + '</h2><p>Maker: ' + escapeHtml(maker) + ', ' + escapeHtml(makerLocation) + '<br>Batch: ' + escapeHtml(batch) + ' | Produced: ' + escapeHtml(produced) + ' | Expiry: ' + escapeHtml(expiryText) + '<br>On chain, block ' + receipt.blockNumber + ', tx <span class="mono">' + escapeHtml(tx.hash) + '</span></p><div class="labelGrid" id="labelGrid"></div></div>';
     var grid = document.getElementById("labelGrid");
     serials.forEach(function (serial) {
       var link = TrueOriginIdentity.formatDigitalLink(gtin, serial);
       var div = document.createElement("div");
       div.className = "qrLabel";
-      div.innerHTML = "<p><strong>" + product + "</strong><br>" + maker + "<br>Batch " + batch + "</p><canvas></canvas><p>Serial: " + serial + "<br>" + link + "</p>";
+      div.innerHTML = "<p><strong>" + escapeHtml(product) + "</strong><br>" + escapeHtml(maker) + "<br>Batch " + escapeHtml(batch) + "</p><canvas></canvas><p>Serial: " + escapeHtml(serial) + "<br>" + escapeHtml(link) + "</p>";
       grid.appendChild(div);
       var canvas = div.querySelector("canvas");
       if (window.QRCode) {
-        QRCode.toCanvas(canvas, link, { width: 140 }, function (err) { if (err) { canvas.outerHTML = "<p>QR code could not load. Link: " + link + "</p>"; } });
+        QRCode.toCanvas(canvas, link, { width: 140 }, function (err) { if (err) { canvas.outerHTML = "<p>QR code could not load. Link: " + escapeHtml(link) + "</p>"; } });
       } else {
-        canvas.outerHTML = "<p>QR library did not load. Link: " + link + "</p>";
+        canvas.outerHTML = "<p>QR library did not load. Link: " + escapeHtml(link) + "</p>";
       }
     });
     out.scrollIntoView();
-  });
+  } catch (e) {
+    status.innerHTML = '<p><strong>Registration failed.</strong> ' + escapeHtml(e && e.message ? e.message : "Unknown error") + '</p>';
+  }
 }
 function downloadRecord() {
-  if (!lastRecord) { alert("Generate labels first."); return; }
+  if (!lastRecord) { alert("Generate and register labels first."); return; }
   var blob = new Blob([JSON.stringify(lastRecord, null, 2)], { type: "application/json" });
   var a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
