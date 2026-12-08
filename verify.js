@@ -1,7 +1,10 @@
 /* TrueOrigin verify logic. Chain first, demo fallback.
-   v0.2 reads the live ProductRegistry on Polygon Amoy, then falls back
-   to the local demo data when a serial is not on chain, when the chain
-   cannot be reached, or when no GTIN is available for the lookup.
+   v0.4 adds verified makers. A full Green is only for Verified or
+   Certified makers. An Unverified maker gets Amber, never Green,
+   and a Pending maker gets Amber too. The live contract is v0.4,
+   deployed 2026-12-08, so the verification lookup calls the v0.4
+   view functions first and falls back to the v0.3
+   makerInfo verified flag when they are not on chain yet.
    Reads are free view calls. No wallet, no private key, no gas.
    The private key in .env is never used here. */
 (function (global) {
@@ -13,7 +16,7 @@
   var CHAIN = {
     name: "Polygon Amoy",
     chainId: 80002,
-    address: "0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5",
+    address: "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9",
     explorer: "https://amoy.polygonscan.com",
     rpcs: [
       "https://polygon-amoy-bor-rpc.publicnode.com",
@@ -25,7 +28,18 @@
       "function verifyProduct(string gtin, string serial, bytes32 expectedHash) view returns (bool exists, bool hashMatches, address signer, bool signatureOk, bool deactivated, bool concealedUsed, uint256 scanCount)",
       "function getProduct(string gtin, string serial) view returns (tuple(string gtin, string serial, bytes32 serialHash, bytes32 productHash, address maker, string batch, uint64 expiry, uint64 registeredAt, bool deactivated, string deactivatedReason, bool concealedUsed, uint256 scanCount, bytes signature, address signer))",
       "function getEvents(string gtin, string serial) view returns (tuple(string eventType, string what, string location, string whenText, string how, uint64 recordedAt, address recorder)[])",
-      "function isSerialUsed(string gtin, string serial) view returns (bool exists, uint256 scanCount, bool concealedUsed)"
+      "function isSerialUsed(string gtin, string serial) view returns (bool exists, uint256 scanCount, bool concealedUsed)",
+      "function makerVerificationLevel(address maker) view returns (uint8)",
+      "function getMakerVerification(address maker) view returns (uint8 level, bytes32 evidenceHash, uint64 verifiedAt, bytes32 labAttestationHash, bool deactivated)",
+      "function getMakerProfile(address maker) view returns (string companyPrefix, string domain, string gs1Prefix, string businessReg)",
+      "function productVerificationLevel(string gtin, string serial) view returns (uint8)",
+      "function getPrefixOwner(string companyPrefix) view returns (address)"
+    ],
+    /* v0.3 fallback ABI for the verification lookup, kept for
+       reading old v0.3 records. The live contract is v0.4. */
+    oldMakerAbi: [
+      "function makerInfo(address maker) view returns (bool approved, bool verified, bool openMaker, string name)",
+      "function isVerifiedMaker(address maker) view returns (bool)"
     ]
   };
 
@@ -76,6 +90,47 @@
       }
     ]
   };
+
+  /* v0.4 verification levels. 0 Unverified, 1 Pending, 2 Verified,
+     3 Certified. A maker can test while Unverified, but a shopper
+     only gets a full Green from a Verified or Certified maker. */
+  var VERIFICATION_LEVELS = {
+    0: { label: "Unverified", badge: "Unverified producer", allows: "Test only. Products show Amber in Live mode, never a full Green." },
+    1: { label: "Pending", badge: "Pending verification", allows: "Evidence submitted, waiting for human review. Products show Amber in Live mode." },
+    2: { label: "Verified", badge: "Verified producer", allows: "Business registration plus GS1 company prefix plus company domain checked by a human reviewer. Products can show Green." },
+    3: { label: "Certified", badge: "Certified producer", allows: "Verified plus a lab attestation on file. Products can show Green with a Certified badge." }
+  };
+  function verificationLabel(level) {
+    var entry = VERIFICATION_LEVELS[Number(level)];
+    return entry ? entry.label : "Unknown";
+  }
+  function verificationBadge(level) {
+    var entry = VERIFICATION_LEVELS[Number(level)];
+    return entry ? entry.badge : "Unknown verification";
+  }
+  function levelFromMakerInfo(approved, verified, openMaker) {
+    if (!approved) { return 0; }
+    return verified ? 2 : 0;
+  }
+  function applyVerificationLevel(baseLevel, baseTitle, baseDetail, level) {
+    var n = Number(level);
+    if (isNaN(n)) { n = 0; }
+    var label = verificationLabel(n);
+    var badge = verificationBadge(n);
+    if (baseLevel === "red") {
+      return { level: "red", title: baseTitle, detail: baseDetail, verificationLevel: n, verificationLabel: label, verificationBadge: badge };
+    }
+    if (n === 3) {
+      return { level: baseLevel, title: baseTitle, detail: baseDetail + " Maker is Certified, with a lab attestation on file.", verificationLevel: n, verificationLabel: label, verificationBadge: badge };
+    }
+    if (n === 2) {
+      return { level: baseLevel, title: baseTitle, detail: baseDetail + " Maker is Verified.", verificationLevel: n, verificationLabel: label, verificationBadge: badge };
+    }
+    if (n === 1) {
+      return { level: "amber", title: "Pending verification", detail: "This maker has submitted verification evidence and is waiting for human review. The product record itself checks out, but the maker is not verified yet. Check with the company directly before you trust this product.", verificationLevel: n, verificationLabel: label, verificationBadge: badge };
+    }
+    return { level: "amber", title: "Unverified producer", detail: "This product was registered by a maker that TrueOrigin has not verified. The chain record itself checks out, but TrueOrigin does not know if this maker is the real company. Check with the company directly before you trust this product. An unverified maker never gets a full Green.", verificationLevel: n, verificationLabel: label, verificationBadge: badge };
+  }
 
   function findProduct(serial) {
     var i = 0;
@@ -195,8 +250,8 @@
     return attempt.then(next);
   }
 
-  function chainVerdict(level, title, detail, product, chain, checksum, gtin, serial, signatureOk) {
-    return {
+  function chainVerdict(level, title, detail, product, chain, checksum, gtin, serial, signatureOk, verification) {
+    var v = {
       level: level,
       title: title,
       detail: detail,
@@ -212,6 +267,68 @@
       gtin: gtin,
       serial: serial
     };
+    if (verification) {
+      v.verificationLevel = verification.verificationLevel;
+      v.verificationLabel = verification.verificationLabel;
+      v.verificationBadge = verification.verificationBadge;
+    }
+    return v;
+  }
+
+  /* Look up a maker verification record. Tries the v0.4 views first.
+     On the live v0.3 contract they do not exist yet, so the call
+     reverts and we fall back to the v0.3 makerInfo verified flag.
+     Returns { level, label, domain, gs1Prefix, companyPrefix,
+     businessReg, verifiedAt, labAttestationHash, deactivated,
+     productLevel, source }. Never throws. */
+  async function lookupMakerVerification(conn, ethersLib, maker, gtin, serial) {
+    var out = {
+      level: 0,
+      label: "Unverified",
+      domain: "",
+      gs1Prefix: "",
+      companyPrefix: "",
+      businessReg: "",
+      verifiedAt: 0,
+      labAttestationHash: "0x0000000000000000000000000000000000000000000000000000000000000000",
+      deactivated: false,
+      productLevel: null,
+      source: "unknown"
+    };
+    try {
+      var mv = await withTimeout(conn.contract.getMakerVerification(maker), 15000, "getMakerVerification");
+      out.level = Number(mv[0]);
+      out.verifiedAt = Number(mv[2]);
+      out.labAttestationHash = mv[3];
+      out.deactivated = !!mv[4];
+      out.source = "v04";
+    } catch (e) {
+      try {
+        var oldContract = new ethersLib.Contract(CHAIN.address, CHAIN.oldMakerAbi, conn.provider);
+        var info = await withTimeout(oldContract.makerInfo(maker), 15000, "makerInfo");
+        out.level = levelFromMakerInfo(info[0], info[1], info[2]);
+        out.source = "v03-fallback";
+      } catch (e2) {
+        out.source = "unknown";
+      }
+    }
+    try {
+      var mp = await withTimeout(conn.contract.getMakerProfile(maker), 15000, "getMakerProfile");
+      out.companyPrefix = mp[0] || "";
+      out.domain = mp[1] || "";
+      out.gs1Prefix = mp[2] || "";
+      out.businessReg = mp[3] || "";
+    } catch (e) {
+      /* v0.3 has no profile view. Leave the text fields blank. */
+    }
+    try {
+      var pl = await withTimeout(conn.contract.productVerificationLevel(gtin, serial), 15000, "productVerificationLevel");
+      out.productLevel = Number(pl);
+    } catch (e) {
+      /* v0.3 has no product level view. Leave it null. */
+    }
+    out.label = verificationLabel(out.level);
+    return out;
   }
 
   /* Chain first verdict. Order of checks:
@@ -309,6 +426,12 @@
       return demoFallback("The chain call failed (" + (e && e.message ? e.message : "RPC error") + "). Showing demo data only.", false);
     }
 
+    /* v0.4 verification lookup, with a v0.3 fallback. This runs
+       after the product record is known, so the maker address is
+       on chain. A failure here never blocks the verdict: the maker
+       is treated as Unverified, which is the safe side. */
+    var verification = await lookupMakerVerification(conn, ethersLib, onChain.maker, useGtin, serial);
+
     var chain = {
       source: "chain",
       address: CHAIN.address,
@@ -328,6 +451,16 @@
       hashMatches: hashChecked ? verified[1] : null,
       hashChecked: hashChecked,
       signatureOk: verified[3],
+      verificationLevel: verification.level,
+      verificationLabel: verification.label,
+      verificationBadge: verificationBadge(verification.level),
+      makerDomain: verification.domain,
+      makerGs1Prefix: verification.gs1Prefix,
+      makerCompanyPrefix: verification.companyPrefix,
+      makerVerifiedAt: verification.verifiedAt,
+      makerLabAttestation: verification.labAttestationHash,
+      makerDeactivated: verification.deactivated,
+      productLevelAtRegistration: verification.productLevel,
       events: Array.prototype.map.call(onChainEvents || [], function (ev) {
         return { eventType: ev.eventType, what: ev.what, location: ev.location, whenText: ev.whenText, how: ev.how };
       })
@@ -352,22 +485,32 @@
     }
 
     var scanCount = Number(onChain.scanCount);
+    /* v0.4 gating. A maker deactivated after a claim is Red first.
+       Otherwise the base verdict is gated by the verification level:
+       full Green only for Verified or Certified, Amber for
+       Unverified or Pending. Red stays Red. */
+    var vinfo = { verificationLevel: verification.level, verificationLabel: verification.label, verificationBadge: verificationBadge(verification.level) };
+    if (verification.deactivated) {
+      return chainVerdict("red", "Maker deactivated after a claim", "This maker was deactivated after a prefix dispute or a fraud finding. Every product they registered is deactivated too. Do not trust this product.", product, chain, checksum, useGtin, serial, verified[3], vinfo);
+    }
     if (onChain.deactivated) {
-      return chainVerdict("red", "Deactivated", onChain.deactivatedReason || "This serial was deactivated on chain. Do not use this product.", product, chain, checksum, useGtin, serial, verified[3]);
+      return chainVerdict("red", "Deactivated", onChain.deactivatedReason || "This serial was deactivated on chain. Do not use this product.", product, chain, checksum, useGtin, serial, verified[3], vinfo);
     }
     if (!verified[3]) {
-      return chainVerdict("red", "Signature does not match", "The signature stored on chain does not recover to the maker. Do not trust this product.", product, chain, checksum, useGtin, serial, false);
+      return chainVerdict("red", "Signature does not match", "The signature stored on chain does not recover to the maker. Do not trust this product.", product, chain, checksum, useGtin, serial, false, vinfo);
     }
     if (hashChecked && !verified[1]) {
-      return chainVerdict("red", "Record changed", "The off chain record does not match the hash stored on chain. The record was changed after registration. Do not trust it.", product, chain, checksum, useGtin, serial, verified[3]);
+      return chainVerdict("red", "Record changed", "The off chain record does not match the hash stored on chain. The record was changed after registration. Do not trust it.", product, chain, checksum, useGtin, serial, verified[3], vinfo);
     }
     if (onChain.concealedUsed) {
-      return chainVerdict("red", "Already used", "The concealed single use code for this unit was already checked on chain. A genuine unopened pack would show Green on first check.", product, chain, checksum, useGtin, serial, verified[3]);
+      return chainVerdict("red", "Already used", "The concealed single use code for this unit was already checked on chain. A genuine unopened pack would show Green on first check.", product, chain, checksum, useGtin, serial, verified[3], vinfo);
     }
     if (scanCount > 0) {
-      return chainVerdict("amber", "Scanned before", "This code has been scanned " + scanCount + (scanCount === 1 ? " time" : " times") + " on chain before. That is a warning sign for a copied code.", product, chain, checksum, useGtin, serial, verified[3]);
+      var scanned = applyVerificationLevel("amber", "Scanned before", "This code has been scanned " + scanCount + (scanCount === 1 ? " time" : " times") + " on chain before. That is a warning sign for a copied code.", verification.level);
+      return chainVerdict(scanned.level, scanned.title, scanned.detail, product, chain, checksum, useGtin, serial, verified[3], scanned);
     }
-    return chainVerdict("green", "Authentic, first use", "This serial is registered on Polygon Amoy, the signature checks out" + (hashChecked ? ", the hash matches the off chain record" : "") + ", the concealed code has not been used, and the on chain scan count is zero.", product, chain, checksum, useGtin, serial, verified[3]);
+    var first = applyVerificationLevel("green", "Authentic, first use", "This serial is registered on Polygon Amoy, the signature checks out" + (hashChecked ? ", the hash matches the off chain record" : "") + ", the concealed code has not been used, and the on chain scan count is zero.", verification.level);
+    return chainVerdict(first.level, first.title, first.detail, product, chain, checksum, useGtin, serial, verified[3], first);
   }
 
   /* v0.3 LIVE verdict. Live is the default, demo is only a test mode.
@@ -425,6 +568,12 @@
   global.TrueOriginVerify = {
     demo: DEMO,
     chain: CHAIN,
+    verificationLevels: VERIFICATION_LEVELS,
+    verificationLabel: verificationLabel,
+    verificationBadge: verificationBadge,
+    levelFromMakerInfo: levelFromMakerInfo,
+    applyVerificationLevel: applyVerificationLevel,
+    lookupMakerVerification: lookupMakerVerification,
     findProduct: findProduct,
     loadExamples: loadExamples,
     verdictFor: verdictFor,
