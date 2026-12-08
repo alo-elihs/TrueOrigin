@@ -10,7 +10,7 @@ recorded on chain, so any other shopper sees Already used.
 No contract change was needed for v0.6, and none for v0.8. The
 v0.4 contract already has `registerMaker`, `registerBatch`,
 `recordScan`, and the concealed used flag. The live contract
-stays v0.4 at `0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9` on
+is v0.8 at `0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7` on
 Polygon Amoy, chain id 80002.
 
 ## Verification is not lowered
@@ -389,7 +389,7 @@ pages say the relayer is not live yet.
    compatibility_date = "2026-12-08"
    [vars]
    AMOY_RPC_URL = "https://polygon-amoy-bor-rpc.publicnode.com"
-   CONTRACT_ADDRESS = "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9"
+   CONTRACT_ADDRESS = "0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7"
    RELAYER_APPROVED_DOMAINS = "sunrisebee.example"
    RELAYER_ALLOWED_ORIGINS = "https://alo-elihs.github.io,http://localhost:8787"
    RELAYER_DAILY_SPEND_CAP_POL = "1.0"
