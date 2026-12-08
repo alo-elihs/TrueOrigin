@@ -1,8 +1,8 @@
 /* TrueOrigin verify logic. Chain first, demo fallback.
    v0.4 adds verified makers. A full Green is only for Verified or
    Certified makers. An Unverified maker gets Amber, never Green,
-   and a Pending maker gets Amber too. The live contract is v0.4,
-   deployed 2026-12-08, so the verification lookup calls the v0.4
+   and a Pending maker gets Amber too. The live contract is v0.8,
+   deployed 2026-12-08, so the verification lookup calls the v0.8
    view functions first and falls back to the v0.3
    makerInfo verified flag when they are not on chain yet.
    Reads are free view calls. No wallet, no private key, no gas.
@@ -17,11 +17,13 @@
      Green, a cannot verify concealed code state when no hash
      exists, parallel chain reads with a short cache, scan anomaly
      flags, an authorised seller registry, French verdicts, and an
-     offline state. Live contract is still v0.4, unchanged. */
+     offline state. Live contract is v0.8, deployed 2026-12-08. Reads
+     go to the views contract, writes go to the registry. */
   var CHAIN = {
     name: "Polygon Amoy",
     chainId: 80002,
-    address: "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9",
+    address: "0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7",
+    viewsAddress: "0x18e018F13884f6eaaE01ac2b44ac3e2affffEfF1",
     explorer: "https://amoy.polygonscan.com",
     rpcs: [
       "https://polygon-amoy-bor-rpc.publicnode.com",
@@ -41,7 +43,7 @@
       "function getPrefixOwner(string companyPrefix) view returns (address)"
     ],
     /* v0.3 fallback ABI for the verification lookup, kept for
-       reading old v0.3 records. The live contract is v0.4. */
+       reading old v0.3 records. The live contract is v0.8. */
     oldMakerAbi: [
       "function makerInfo(address maker) view returns (bool approved, bool verified, bool openMaker, string name)",
       "function isVerifiedMaker(address maker) view returns (bool)"
@@ -657,7 +659,8 @@
         if (String(network.chainId) !== String(CHAIN.chainId)) {
           throw new Error("RPC " + rpc + " is on chain " + network.chainId + ", expected " + CHAIN.chainId);
         }
-        var contract = new ethersLib.Contract(CHAIN.address, CHAIN.abi, provider);
+        /* v0.8: reads live on the views contract, not the registry. */
+        var contract = new ethersLib.Contract(CHAIN.viewsAddress, CHAIN.abi, provider);
         return { provider: provider, contract: contract, rpc: rpc };
       }).catch(function () { return next(); });
     }
@@ -926,6 +929,7 @@
     var chain = {
       source: "chain",
       address: CHAIN.address,
+      viewsAddress: CHAIN.viewsAddress,
       explorerUrl: CHAIN.explorer + "/address/" + CHAIN.address,
       rpc: conn.rpc,
       productHash: onChain.productHash,
