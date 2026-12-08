@@ -45,7 +45,7 @@ a{color:#0f3d2e}
 <video id="cameraVideo" playsinline muted style="display:none;width:100%;max-height:320px;border-radius:10px;background:#000"></video>
 <div id="cameraStatus"><p class="small">Your camera stays on this device. Nothing is uploaded. If your browser does not support camera scanning, use the manual box below instead.</p></div>
 <label for="codeInput"><strong data-i18n="typeCode">Or type or paste a code</strong></label>
-<input id="codeInput" placeholder="HON2026A001 or https://id.gs1.org/01/09506000134352/21/HON2026A001">
+<input id="codeInput" placeholder="TSTEHONEPVB06A96IBR31JMN or https://id.gs1.org/01/09506000134352/21/TSTEHONEPVB06A96IBR31JMN">
 <label for="placeInput" style="display:block;margin-top:12px"><strong data-i18n="placeLabel">Your approximate place, optional</strong></label>
 <input id="placeInput" placeholder="Paris, France">
 <div style="margin-top:12px"><strong>Mode</strong><br>
@@ -53,7 +53,7 @@ a{color:#0f3d2e}
 <label style="font-weight:400"><input type="radio" name="scanMode" value="test" style="width:auto"> <span data-i18n="modeTest">Test mode, demo data only</span></label></div>
 <button type="button" onclick="doCheck()" data-i18n="checkButton">Check this code</button>
 <button type="button" onclick="useDemo()" style="background:#fff;color:#0f3d2e;border:2px solid #0f3d2e;margin-left:8px" data-i18n="demoButton">Try a demo serial</button>
-<p class="small">Live is the default. A live scan queries the Polygon Amoy contract first. An unknown serial shows Not registered on TrueOrigin, Red. Test mode is demo data only, clearly marked, for trying the page without the chain. Demo serials: HON2026A001 and OLV2026B001 were registered on the v0.2 contract, not on the v0.8 contract, so they show Not registered in Live mode. Use a v0.8 live serial to see a live Green, for example a serial from the producer tool. No app, no account, no token, no wallet to scan.</p>
+<p class="small">Live is the default. A live scan queries the Polygon Amoy contract first. An unknown serial shows Not registered on TrueOrigin, Red. Test mode is demo data only, clearly marked, for trying the page without the chain. A real serial looks like TSTEHONEPVB06A96IBR31JMN, 24 characters: TSTE company, HONE product, PVB06A96IBR3 random, 1JMN checksum. That exact serial is registered on the live v0.8 contract, batch TSTE2026A, GTIN 09506000134352, block 54929744. Expect Amber in Live mode, test only, maker unverified, never scanned yet. A live Green needs a Verified or Certified maker, for example a serial from the producer tool after verification. No app, no account, no token, no wallet to scan.</p>
 </div>
 
 <div id="result"></div>
@@ -368,9 +368,9 @@ function getMode() {
 }
 function useDemo() {
   var radios = document.getElementsByName("scanMode");
-  for (var i = 0; i < radios.length; i++) { radios[i].checked = (radios[i].value === "test"); }
-  document.getElementById("codeInput").value = "HON2026A002";
-  checkCode("HON2026A002", document.getElementById("placeInput").value.trim());
+  for (var i = 0; i < radios.length; i++) { radios[i].checked = (radios[i].value === "live"); }
+  document.getElementById("codeInput").value = "TSTEHONEPVB06A96IBR31JMN";
+  checkCode("TSTEHONEPVB06A96IBR31JMN", document.getElementById("placeInput").value.trim());
 }
 async function checkCode(input, place) {
   var parsed = TrueOriginIdentity.parseDigitalLink(input);
