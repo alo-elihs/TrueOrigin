@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrueOrigin scan, check a product</title>
+<meta name="description" content="Paste a GS1 Digital Link or a serial and see in one screen if that exact item is real.">
+<style>
+body{margin:0;font-family:system-ui,Arial,sans-serif;background:#f7f5ef;color:#14201a;line-height:1.6}
+header{background:#0f3d2e;color:#fff;padding:20px}
+header a{color:#fff}
+main{max-width:760px;margin:0 auto;padding:20px}
+.card{background:#fff;border:1px solid #d8d2c2;border-radius:14px;padding:20px;margin:18px 0}
+input,select{width:100%;box-sizing:border-box;padding:12px;border:1px solid #9aa89d;border-radius:10px;font-size:16px}
+button{background:#0f3d2e;color:#fff;border:0;padding:13px 20px;border-radius:10px;font-weight:700;font-size:16px;cursor:pointer;margin-top:10px}
+.verdict{border-radius:14px;padding:18px;margin:18px 0;color:#fff}
+.verdictGreen{background:#147a3d}
+.verdictAmber{background:#a86a00}
+.verdictRed{background:#a11f1f}
+.verdict h2{margin:0;font-size:26px}
+.small{font-size:14px;color:#4a5a50}
+.tag{display:inline-block;background:#eef4ef;border:1px solid #cbdccb;border-radius:20px;padding:4px 10px;margin:4px 4px 4px 0;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td,th{text-align:left;padding:8px 4px;border-bottom:1px solid #e2ddd0;vertical-align:top}
+a{color:#0f3d2e}
+</style>
+</head>
+<body>
+<header>
+<main style="padding:0">
+<p style="margin:0"><a href="index.html">TRUEORIGIN</a></p>
+<h1 style="margin:6px 0 0;font-size:26px">Check a product</h1>
+<p style="margin:4px 0 0;opacity:.92">Paste a GS1 Digital Link or a serial. One screen, three answers.</p>
+</main>
+</header>
+<main>
+<div class="card">
+<label for="codeInput"><strong>Code to check</strong></label>
+<input id="codeInput" placeholder="HON2026A001 or https://id.gs1.org/01/09506000134352/21/HON2026A001">
+<label for="placeInput" style="display:block;margin-top:12px"><strong>Your approximate place, optional</strong></label>
+<input id="placeInput" placeholder="Paris, France">
+<button type="button" onclick="doCheck()">Check this code</button>
+<button type="button" onclick="useDemo()" style="background:#fff;color:#0f3d2e;border:2px solid #0f3d2e;margin-left:8px">Try a demo serial</button>
+<p class="small">Demo serials: HON2026A001, HON2026A002, HON2026A003, OLV2026B001, OLV2026B002. No app, no account, no token, no wallet.</p>
+</div>
+
+<div id="result"></div>
+
+<div class="card" id="howCard">
+<h2 style="margin-top:0">What the colours mean</h2>
+<p><strong>Green</strong> means first use and signatures check out.</p>
+<p><strong>Amber</strong> means the code has been scanned before. The earlier time and place are shown, so you can judge.</p>
+<p><strong>Red</strong> means the concealed code was already used, the serial was deactivated, the signatures do not match, or the serial was not found.</p>
+<p class="small">A public QR alone is not proof. The verdict comes from the unique serial, the signatures, the concealed single use code, and the public scan log together.</p>
+<p><a href="index.html">Back to home</a> | <a href="producer.html">Producer tool</a></p>
+</div>
+</main>
+<script src="core/identity.js"></script>
+<script src="core/ledger.js"></script>
+<script src="verify.js"></script>
+<script>
+function getParam(name) {
+  var m = location.search.match(new RegExp("[?&]" + name + "=([^&]+)"));
+  return m ? decodeURIComponent(m[1]) : "";
+}
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function doCheck() {
+  var input = document.getElementById("codeInput").value;
+  var place = document.getElementById("placeInput").value.trim();
+  checkCode(input, place);
+}
+function useDemo() {
+  document.getElementById("codeInput").value = "HON2026A002";
+  checkCode("HON2026A002", document.getElementById("placeInput").value.trim());
+}
+function checkCode(input, place) {
+  var parsed = TrueOriginIdentity.parseDigitalLink(input);
+  var box = document.getElementById("result");
+  if (!parsed.valid || !parsed.serial) {
+    box.innerHTML = '<div class="verdict verdictRed"><h2>Cannot read this code</h2><p>' + escapeHtml(parsed.error || "Enter a serial or a GS1 Digital Link.") + '</p></div>';
+    return;
+  }
+  var serial = parsed.serial.toUpperCase();
+  var verdict = TrueOriginVerify.verdictFor(serial, place);
+  TrueOriginVerify.recordScan(serial, place);
+  var cls = verdict.level === "green" ? "verdictGreen" : verdict.level === "amber" ? "verdictAmber" : "verdictRed";
+  var html = '<div class="verdict ' + cls + '"><h2>' + escapeHtml(verdict.title) + '</h2><p>' + escapeHtml(verdict.detail) + '</p></div>';
+  if (verdict.product) {
+    var p = verdict.product;
+    html += '<div class="card"><h2 style="margin-top:0">What is this</h2><p><strong>' + escapeHtml(p.name) + '</strong><br>Maker: ' + escapeHtml(p.maker) + ', ' + escapeHtml(p.makerLocation) + '<br>Batch: ' + escapeHtml(p.batch) + '<br>Produced: ' + escapeHtml(p.produced) + '<br>Expiry: ' + escapeHtml(p.expiry) + '<br>GTIN: ' + escapeHtml(p.gtin) + '<br>Serial: ' + escapeHtml(serial) + '<br>Link: ' + escapeHtml(TrueOriginIdentity.formatDigitalLink(p.gtin, serial)) + '</p><p><strong>Lab result:</strong> ' + escapeHtml(p.labResult) + '</p><p><strong>Certificates:</strong><br>' + p.certificates.map(function(c){ return escapeHtml(c); }).join("<br>") + '</p><p><strong>Signatures:</strong> ' + (verdict.signatureOk ? "Check out in the demo records." : "Do not match.") + '</p></div>';
+    html += '<div class="card"><h2 style="margin-top:0">Where did it come from</h2><table><tr><th>When</th><th>What</th><th>Where</th></tr>' + p.events.map(function(e){ return "<tr><td>" + escapeHtml(e.when) + "</td><td>" + escapeHtml(e.what) + "<br><span class=\\"small\\">" + escapeHtml(e.how) + "</span></td><td>" + escapeHtml(e.where) + "</td></tr>"; }).join("") + '</table></div>';
+  }
+  html += '<div class="card"><h2 style="margin-top:0">Has this code been used before</h2>';
+  if (verdict.scans && verdict.scans.length) {
+    html += '<p>Scan count in the demo records: <strong>' + verdict.scans.length + '</strong></p><table><tr><th>When</th><th>Place</th><th>Type</th></tr>' + verdict.scans.map(function(s){ return "<tr><td>" + escapeHtml(s.at) + "</td><td>" + escapeHtml(s.place) + "</td><td>" + escapeHtml(s.kind) + "</td></tr>"; }).join("") + '</table><p class="small">Your scan just now was added to the local scan log in this browser, so a second check of the same serial will show Amber.</p>';
+  } else {
+    html += '<p><strong>No earlier scans in the demo records.</strong></p><p class="small">Your scan just now was added to the local scan log in this browser, so a second check of the same serial will show Amber.</p>';
+  }
+  html += '</div>';
+  box.innerHTML = html;
+  box.scrollIntoView();
+}
+var initial = getParam("code");
+if (initial) {
+  document.getElementById("codeInput").value = initial;
+  checkCode(initial, "");
+}
+</script>
+</body>
+</html>
