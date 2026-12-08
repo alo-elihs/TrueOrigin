@@ -9,7 +9,7 @@ TrueOrigin works worldwide, in every country. It uses GS1, the global system for
 ## Version status, read this first
 
 v0.8 is in progress. The live contract is v0.4, at
-`0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9` on Polygon Amoy,
+`0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7` on Polygon Amoy,
 chain id 80002. The live site serves v0.4. Local work is v0.6:
 v0.5 added pack types and the two step scan, v0.6 added the
 relayer, and neither was ever published to GitHub Pages, so the
@@ -82,7 +82,7 @@ Full GS1 Digital Links also work. Try `https://id.gs1.org/01/09506000134352/21/H
 
 v0.5 changes the producer and scan pages only, no new contract.
 The live contract stays v0.4 at
-`0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9` on Amoy.
+`0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7` on Amoy.
 
 Pack types, chosen in the producer tool, step 4:
 
