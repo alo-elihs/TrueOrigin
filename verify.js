@@ -1,6 +1,33 @@
-/* TrueOrigin verify logic. Demo data plus local scan log. */
+/* TrueOrigin verify logic. Chain first, demo fallback.
+   v0.2 reads the live ProductRegistry on Polygon Amoy, then falls back
+   to the local demo data when a serial is not on chain, when the chain
+   cannot be reached, or when no GTIN is available for the lookup.
+   Reads are free view calls. No wallet, no private key, no gas.
+   The private key in .env is never used here. */
 (function (global) {
   "use strict";
+
+  /* Live contract, Polygon Amoy. Source of truth for the address is
+     deployments/amoy.json. Do not change the address here without
+     updating that file and docs/BLOCKCHAIN.md as well. */
+  var CHAIN = {
+    name: "Polygon Amoy",
+    chainId: 80002,
+    address: "0xA1DA8f0690d9E0596cE5558d8479592BADf3c361",
+    explorer: "https://amoy.polygonscan.com",
+    rpcs: [
+      "https://polygon-amoy-bor-rpc.publicnode.com",
+      "https://rpc-amoy.polygon.technology"
+    ],
+    /* Minimal ABI: only the view functions the scan page calls.
+       The full ABI is in build/ProductRegistry.json. */
+    abi: [
+      "function verifyProduct(string gtin, string serial, bytes32 expectedHash) view returns (bool exists, bool hashMatches, address signer, bool signatureOk, bool deactivated, bool concealedUsed, uint256 scanCount)",
+      "function getProduct(string gtin, string serial) view returns (tuple(string gtin, string serial, bytes32 serialHash, bytes32 productHash, address maker, string batch, uint64 expiry, uint64 registeredAt, bool deactivated, string deactivatedReason, bool concealedUsed, uint256 scanCount, bytes signature, address signer))",
+      "function getEvents(string gtin, string serial) view returns (tuple(string eventType, string what, string location, string whenText, string how, uint64 recordedAt, address recorder)[])",
+      "function isSerialUsed(string gtin, string serial) view returns (bool exists, uint256 scanCount, bool concealedUsed)"
+    ]
+  };
 
   var DEMO = {
     products: [
@@ -104,11 +131,253 @@
     }
   }
 
+  /* Canonical birth record, exactly as scripts/canonical.mjs builds it.
+     Same key order, same field names, so the keccak256 hash here equals
+     the productHash stored on chain at registration. */
+  function canonicalBirthJson(product, serial) {
+    return JSON.stringify({
+      gtin: product.gtin,
+      serial: serial,
+      product: product.name,
+      maker: product.maker,
+      makerLocation: product.makerLocation,
+      batch: product.batch,
+      produced: product.produced,
+      expiry: product.expiry,
+      labResult: product.labResult,
+      certificates: product.certificates
+    });
+  }
+
+  function getEthers() {
+    if (global.ethers) { return global.ethers; }
+    if (typeof window !== "undefined" && window.ethers) { return window.ethers; }
+    return null;
+  }
+
+  function withTimeout(promise, ms, label) {
+    return Promise.race([
+      promise,
+      new Promise(function (_, reject) {
+        setTimeout(function () { reject(new Error(label + " timed out after " + ms + " ms")); }, ms);
+      })
+    ]);
+  }
+
+  /* Connect to the Amoy contract, trying each public RPC in order.
+     Returns { provider, contract, rpc }. Throws when no RPC answers
+     or when the RPC is on the wrong chain. Reads only, no wallet. */
+  function connectChain(ethersLib) {
+    var tried = [];
+    var attempt = Promise.resolve();
+    var i = 0;
+    function next() {
+      if (i >= CHAIN.rpcs.length) {
+        return Promise.reject(new Error("No Amoy RPC answered. Tried: " + tried.join(", ")));
+      }
+      var rpc = CHAIN.rpcs[i];
+      i += 1;
+      tried.push(rpc);
+      var provider;
+      try {
+        provider = new ethersLib.JsonRpcProvider(rpc);
+      } catch (e) {
+        return next();
+      }
+      return withTimeout(provider.getNetwork(), 10000, "RPC " + rpc).then(function (network) {
+        if (String(network.chainId) !== String(CHAIN.chainId)) {
+          throw new Error("RPC " + rpc + " is on chain " + network.chainId + ", expected " + CHAIN.chainId);
+        }
+        var contract = new ethersLib.Contract(CHAIN.address, CHAIN.abi, provider);
+        return { provider: provider, contract: contract, rpc: rpc };
+      }).catch(function () { return next(); });
+    }
+    return attempt.then(next);
+  }
+
+  function chainVerdict(level, title, detail, product, chain, checksum, gtin, serial, signatureOk) {
+    return {
+      level: level,
+      title: title,
+      detail: detail,
+      product: product,
+      scans: [],
+      signatureOk: signatureOk,
+      source: "chain",
+      chainAvailable: true,
+      chainError: null,
+      chainNotice: null,
+      chain: chain,
+      checksum: checksum,
+      gtin: gtin,
+      serial: serial
+    };
+  }
+
+  /* Chain first verdict. Order of checks:
+     1. Wallet style serial checksum, local, before any chain call.
+     2. GTIN, from the input or from the demo data for this serial.
+     3. Chain, isSerialUsed, then getProduct, getEvents, verifyProduct.
+     Any step that cannot be done falls back to the demo verdict, with
+     a plain note saying why, never failing silently. */
+  async function verdictOnChain(serial, gtin, place) {
+    serial = String(serial || "").trim().toUpperCase();
+    var checksum = null;
+    if (global.TrueOriginIdentity && global.TrueOriginIdentity.parseSerial) {
+      try { checksum = await global.TrueOriginIdentity.parseSerial(serial); } catch (e) { checksum = null; }
+    }
+    if (checksum && checksum.format === "wallet" && checksum.checksumValid === false) {
+      return {
+        level: "red",
+        title: "Checksum does not match",
+        detail: "This serial looks like a wallet style serial, but its checksum does not match. A typo or a forged code fails this check before any chain lookup. Do not trust it.",
+        product: null,
+        scans: [],
+        signatureOk: false,
+        source: "checksum",
+        chainAvailable: false,
+        chainError: null,
+        chainNotice: null,
+        chain: null,
+        checksum: checksum,
+        gtin: gtin || null,
+        serial: serial
+      };
+    }
+
+    var found = findProduct(serial);
+    var useGtin = gtin || (found ? found.product.gtin : null);
+
+    function demoFallback(note, chainAvailable) {
+      var v = verdictFor(serial, place);
+      v.source = "demo";
+      v.chainAvailable = !!chainAvailable;
+      v.chainError = note || null;
+      v.chainNotice = note || null;
+      v.chain = null;
+      v.checksum = checksum;
+      v.gtin = useGtin;
+      v.serial = serial;
+      return v;
+    }
+
+    if (!useGtin) {
+      return demoFallback("No GTIN was supplied, and this serial is not in the demo data, so the chain cannot be queried. A chain lookup needs GTIN plus serial. Showing demo data only.", false);
+    }
+    var ethersLib = getEthers();
+    if (!ethersLib) {
+      return demoFallback("The chain library did not load, so the Polygon Amoy chain could not be reached. Showing demo data only.", false);
+    }
+    var conn;
+    try {
+      conn = await connectChain(ethersLib);
+    } catch (e) {
+      return demoFallback("The Polygon Amoy chain could not be reached (" + (e && e.message ? e.message : "RPC error") + "). Showing demo data only.", false);
+    }
+    var used;
+    try {
+      used = await withTimeout(conn.contract.isSerialUsed(useGtin, serial), 15000, "isSerialUsed");
+    } catch (e) {
+      return demoFallback("The chain call failed (" + (e && e.message ? e.message : "RPC error") + "). Showing demo data only.", false);
+    }
+    if (!used[0]) {
+      return demoFallback("This serial is not registered on the Polygon Amoy contract. Showing demo data only, not on chain.", true);
+    }
+
+    var onChain;
+    var onChainEvents = [];
+    var verified;
+    try {
+      onChain = await withTimeout(conn.contract.getProduct(useGtin, serial), 15000, "getProduct");
+      try {
+        onChainEvents = await withTimeout(conn.contract.getEvents(useGtin, serial), 15000, "getEvents");
+      } catch (e) {
+        onChainEvents = [];
+      }
+      var expectedHash = null;
+      var hashChecked = false;
+      if (found) {
+        expectedHash = ethersLib.keccak256(ethersLib.toUtf8Bytes(canonicalBirthJson(found.product, serial)));
+        hashChecked = true;
+      }
+      verified = await withTimeout(
+        conn.contract.verifyProduct(useGtin, serial, expectedHash || ethersLib.ZeroHash),
+        15000,
+        "verifyProduct"
+      );
+    } catch (e) {
+      return demoFallback("The chain call failed (" + (e && e.message ? e.message : "RPC error") + "). Showing demo data only.", false);
+    }
+
+    var chain = {
+      source: "chain",
+      address: CHAIN.address,
+      explorerUrl: CHAIN.explorer + "/address/" + CHAIN.address,
+      rpc: conn.rpc,
+      productHash: onChain.productHash,
+      serialHash: onChain.serialHash,
+      maker: onChain.maker,
+      signer: onChain.signer,
+      batch: onChain.batch,
+      expiry: Number(onChain.expiry),
+      registeredAt: Number(onChain.registeredAt),
+      deactivated: onChain.deactivated,
+      deactivatedReason: onChain.deactivatedReason,
+      concealedUsed: onChain.concealedUsed,
+      scanCount: Number(onChain.scanCount),
+      hashMatches: hashChecked ? verified[1] : null,
+      hashChecked: hashChecked,
+      signatureOk: verified[3],
+      events: Array.prototype.map.call(onChainEvents || [], function (ev) {
+        return { eventType: ev.eventType, what: ev.what, location: ev.location, whenText: ev.whenText, how: ev.how };
+      })
+    };
+
+    var product;
+    if (found) {
+      product = found.product;
+    } else {
+      product = {
+        name: "Product registered on chain",
+        maker: onChain.maker,
+        makerLocation: "On chain record only, not in the demo data",
+        batch: onChain.batch,
+        gtin: useGtin,
+        produced: "",
+        expiry: new Date(Number(onChain.expiry) * 1000).toISOString().slice(0, 10),
+        labResult: "",
+        certificates: [],
+        events: []
+      };
+    }
+
+    var scanCount = Number(onChain.scanCount);
+    if (onChain.deactivated) {
+      return chainVerdict("red", "Deactivated", onChain.deactivatedReason || "This serial was deactivated on chain. Do not use this product.", product, chain, checksum, useGtin, serial, verified[3]);
+    }
+    if (!verified[3]) {
+      return chainVerdict("red", "Signature does not match", "The signature stored on chain does not recover to the maker. Do not trust this product.", product, chain, checksum, useGtin, serial, false);
+    }
+    if (hashChecked && !verified[1]) {
+      return chainVerdict("red", "Record changed", "The off chain record does not match the hash stored on chain. The record was changed after registration. Do not trust it.", product, chain, checksum, useGtin, serial, verified[3]);
+    }
+    if (onChain.concealedUsed) {
+      return chainVerdict("red", "Already used", "The concealed single use code for this unit was already checked on chain. A genuine unopened pack would show Green on first check.", product, chain, checksum, useGtin, serial, verified[3]);
+    }
+    if (scanCount > 0) {
+      return chainVerdict("amber", "Scanned before", "This code has been scanned " + scanCount + (scanCount === 1 ? " time" : " times") + " on chain before. That is a warning sign for a copied code.", product, chain, checksum, useGtin, serial, verified[3]);
+    }
+    return chainVerdict("green", "Authentic, first use", "This serial is registered on Polygon Amoy, the signature checks out" + (hashChecked ? ", the hash matches the off chain record" : "") + ", the concealed code has not been used, and the on chain scan count is zero.", product, chain, checksum, useGtin, serial, verified[3]);
+  }
+
   global.TrueOriginVerify = {
     demo: DEMO,
+    chain: CHAIN,
     findProduct: findProduct,
     loadExamples: loadExamples,
     verdictFor: verdictFor,
+    verdictOnChain: verdictOnChain,
+    canonicalBirthJson: canonicalBirthJson,
     recordScan: recordScan
   };
 })(typeof window !== "undefined" ? window : globalThis);
