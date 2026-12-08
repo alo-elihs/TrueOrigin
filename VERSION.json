@@ -1,1 +1,31 @@
-{"app":"TrueOrigin","auditStatus":"unaudited","chain":"Polygon Amoy","chainId":80002,"contract":"0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9","contractName":"ProductRegistry","contractVersion":"0.4","deployBlock":54910329,"deployTx":"0x99e627fe22a8b95e2139ccfe6c83d7fba8eb96c7634ff3f44508d5719629efe5","deployer":"0x359AB59569B50AA28346D5404CeeAfDF4B626c87","explorer":"https://amoy.polygonscan.com/address/0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9","liveSiteVersion":"0.4","localHeadVersion":"0.6","mainnetChainId":137,"network":"testnet only, do not deploy to mainnet","previousContract":"0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5","relayerStatus":"built in v0.6, not deployed","relayerUrl":"","rpcs":["https://polygon-amoy-bor-rpc.publicnode.com","https://rpc-amoy.polygon.technology"],"site":"https://alo-elihs.github.io/TrueOrigin/","v05v06Published":false,"v07Status":"automatic verification check on branch v0.7-auto-check, not merged","version":"0.8.0","versionStatus":"in progress"}
+{
+  "app": "TrueOrigin",
+  "auditStatus": "unaudited",
+  "chain": "Polygon Amoy",
+  "chainId": 80002,
+  "contract": "0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7",
+  "contractName": "ProductRegistry",
+  "contractVersion": "0.8",
+  "deployBlock": 54924583,
+  "deployTx": "0x0185f7bd7f5d357a9764f85a30ea700b894a713d44d3ce27e355e7056ad89db0",
+  "deployer": "0xDDD8ddd03AfE9C508c450979BA9bEC63f46526Dc",
+  "explorer": "https://amoy.polygonscan.com/address/0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7",
+  "liveSiteVersion": "0.8",
+  "localHeadVersion": "0.8",
+  "mainnetChainId": 137,
+  "network": "Polygon Amoy testnet; mainnet is the end goal when ready",
+  "previousContract": "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9",
+  "relayerStatus": "built in v0.6, not deployed",
+  "relayerUrl": "",
+  "rpcs": [
+    "https://polygon-amoy-bor-rpc.publicnode.com",
+    "https://rpc-amoy.polygon.technology"
+  ],
+  "site": "https://alo-elihs.github.io/TrueOrigin/",
+  "v05v06Published": true,
+  "v07Status": "automatic verification check merged in v0.8-verify, live",
+  "version": "0.8.0",
+  "versionStatus": "live",
+  "viewsContract": "0x18e018F13884f6eaaE01ac2b44ac3e2affffEfF1",
+  "directoryContract": "0x18AAC3dD7f1b4703042AEE002660dFE989ccfA34"
+}
