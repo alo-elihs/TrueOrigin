@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { ethers } from "ethers";
 import "../core/identity.js";
 import { canonicalBirthJson } from "../scripts/canonical.mjs";
+import { buildMerkleTree, merkleLeaf, verifyMerkleProof } from "../scripts/merkle-batch.mjs";
 
 const Identity = globalThis.TrueOriginIdentity;
 
@@ -174,18 +175,28 @@ test("a bad prefix is rejected by the wallet generator", async () => {
   await assert.rejects(Identity.generateWalletSerial("SUNR", "HO"));
 });
 
-test("compiled contract holds every required function and event", () => {
-  const artifact = JSON.parse(
-    readFileSync(new URL("../build/ProductRegistry.json", import.meta.url), "utf8")
+test("compiled contracts hold every required function, event, and error", () => {
+  const artifacts = ["ProductRegistry", "ProductRegistryViews", "TrueOriginDirectory"].map(
+    (name) =>
+      JSON.parse(
+        readFileSync(new URL(`../build/${name}.json`, import.meta.url), "utf8")
+      )
   );
-  assert.ok(artifact.bytecode && artifact.bytecode.startsWith("0x"));
-  assert.ok(artifact.bytecode.length > 2000, "bytecode looks too short");
-  const functions = artifact.abi
-    .filter((e) => e.type === "function")
-    .map((e) => e.name);
-  const events = artifact.abi
-    .filter((e) => e.type === "event")
-    .map((e) => e.name);
+  for (const artifact of artifacts) {
+    assert.ok(artifact.bytecode && artifact.bytecode.startsWith("0x"));
+    assert.ok(artifact.bytecode.length > 2000, "bytecode looks too short");
+  }
+  const registry = artifacts[0];
+  assert.ok(
+    registry.bytecode.length / 2 - 1 <= 24576,
+    "registry must fit under the 24KB Spurious Dragon limit"
+  );
+  const functions = artifacts
+    .flatMap((a) => a.abi.filter((e) => e.type === "function").map((e) => e.name));
+  const events = artifacts
+    .flatMap((a) => a.abi.filter((e) => e.type === "event").map((e) => e.name));
+  const errors = artifacts
+    .flatMap((a) => a.abi.filter((e) => e.type === "error").map((e) => e.name));
   for (const name of [
     "registerProduct",
     "registerBatch",
@@ -223,6 +234,32 @@ test("compiled contract holds every required function and event", () => {
     "serialHash",
     "birthMessageHash",
     "isAmoy",
+    // v0.8
+    "validateSerialChecksum",
+    "registerProductWithConcealed",
+    "registerBatchWithConcealed",
+    "setConcealedCodeHash",
+    "recordScanWithConcealed",
+    "hasConcealedCodeHash",
+    "approvePrefixClaim",
+    "rejectPrefixClaim",
+    "getPrefixClaimRequest",
+    "transferOwnership",
+    "acceptOwnership",
+    "disableBootstrap",
+    "pauseRegistrations",
+    "unpauseRegistrations",
+    "setPreviousRegistry",
+    "registerMerkleRoot",
+    "claimMerkleUnit",
+    "merkleLeaf",
+    "verifyMerkleProof",
+    "makerCount",
+    "makerProductCount",
+    "eventCount",
+    "batchKeyCount",
+    "setRegistry",
+    "latestRegistry",
   ]) {
     assert.ok(functions.includes(name), `missing function ${name}`);
   }
@@ -244,7 +281,87 @@ test("compiled contract holds every required function and event", () => {
     "PrefixDisputeResolved",
     "MakerDeactivated",
     "BatchRegistered",
+    // v0.8
+    "PrefixClaimRequested",
+    "PrefixClaimRejected",
+    "ConcealedCodeHashSet",
+    "MerkleBatchRegistered",
+    "MerkleUnitClaimed",
+    "OwnershipTransferRequested",
+    "OwnershipTransferred",
+    "BootstrapDisabled",
+    "RegistrationsPaused",
+    "RegistrationsUnpaused",
+    "PreviousRegistrySet",
+    "RegistrySet",
   ]) {
     assert.ok(events.includes(name), `missing event ${name}`);
   }
+  for (const name of [
+    "NotOwner",
+    "NotMaker",
+    "MakerIsDeactivated",
+    "InvalidSerial",
+    "InvalidSignature",
+    "AlreadyExists",
+    "NotFound",
+    "InvalidState",
+    "Paused",
+    "ProofMismatch",
+    "ConcealedProofRequired",
+  ]) {
+    assert.ok(errors.includes(name), `missing custom error ${name}`);
+  }
+});
+
+test("merkle leaf matches the on chain leaf rule", () => {
+  const leaf = merkleLeaf(
+    HONEY_GTIN,
+    "SUNRHONELNE9GHGZMTAGR3N2",
+    ethers.keccak256(ethers.toUtf8Bytes("birth record")),
+    "HON2026A",
+    1861920000
+  );
+  const expected = ethers.solidityPackedKeccak256(
+    ["string", "string", "bytes32", "string", "uint64"],
+    [HONEY_GTIN, "SUNRHONELNE9GHGZMTAGR3N2", ethers.keccak256(ethers.toUtf8Bytes("birth record")), "HON2026A", 1861920000]
+  );
+  assert.equal(leaf, expected);
+});
+
+test("merkle tree proofs verify for 1, 2, 3, 5, 20, and 100 leaves", async () => {
+  const serials = await Identity.generateWalletSerials("SUNR", "HONE", 100);
+  const productHash = ethers.keccak256(ethers.toUtf8Bytes("birth record"));
+  const leaves = serials.map((s) => merkleLeaf(HONEY_GTIN, s, productHash, "HON2026A", 1861920000));
+  for (const n of [1, 2, 3, 5, 20, 100]) {
+    const slice = leaves.slice(0, n);
+    const { root, proofs } = buildMerkleTree(slice);
+    assert.equal(proofs.length, n);
+    for (let i = 0; i < n; i++) {
+      assert.equal(verifyMerkleProof(root, slice[i], proofs[i]), true, `leaf ${i} of ${n} must verify`);
+    }
+  }
+});
+
+test("merkle proof fails for a tampered leaf, a tampered proof, and a wrong root", async () => {
+  const serials = await Identity.generateWalletSerials("SUNR", "HONE", 4);
+  const productHash = ethers.keccak256(ethers.toUtf8Bytes("birth record"));
+  const leaves = serials.map((s) => merkleLeaf(HONEY_GTIN, s, productHash, "HON2026A", 1861920000));
+  const { root, proofs } = buildMerkleTree(leaves);
+  assert.equal(verifyMerkleProof(root, leaves[0], proofs[0]), true);
+  const tamperedLeaf = merkleLeaf(HONEY_GTIN, serials[0], ethers.keccak256(ethers.toUtf8Bytes("other record")), "HON2026A", 1861920000);
+  assert.equal(verifyMerkleProof(root, tamperedLeaf, proofs[0]), false);
+  const tamperedProof = proofs[0].slice();
+  tamperedProof[0] = ethers.keccak256(ethers.toUtf8Bytes("not a sibling"));
+  assert.equal(verifyMerkleProof(root, leaves[0], tamperedProof), false);
+  assert.equal(verifyMerkleProof(ethers.ZeroHash, leaves[0], proofs[0]), false);
+  assert.equal(verifyMerkleProof(root, leaves[1], proofs[0]), false, "a proof for another leaf must not verify");
+});
+
+test("merkle tree rejects duplicate leaves", async () => {
+  const serials = await Identity.generateWalletSerials("SUNR", "HONE", 2);
+  const productHash = ethers.keccak256(ethers.toUtf8Bytes("birth record"));
+  const leaf = merkleLeaf(HONEY_GTIN, serials[0], productHash, "HON2026A", 1861920000);
+  assert.throws(() => buildMerkleTree([leaf, leaf]), /duplicate/);
+  assert.throws(() => buildMerkleTree([]), /at least one leaf/);
 });
