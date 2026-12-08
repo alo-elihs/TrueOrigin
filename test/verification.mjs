@@ -15,7 +15,34 @@ import {
   parseWipoResults,
   runAllChecks,
   companyNamesMatch,
+  checkBrasilApi,
+  parseBrasilApiRecord,
+  checkVatNumber,
+  parseViesResult,
+  checkSecEdgar,
+  parseSecEdgarSubmission,
+  checkGleif,
+  parseGleifRecord,
+  checkOpenCorporates,
+  parseOpenCorporatesCompanies,
+  registryCheckForCountry,
+  EU_COUNTRIES,
 } from "../verification/checks.mjs";
+
+// Fixture fetch: map a URL substring to { status, body }.
+// Anything not in the map returns 404. A body of "throw"
+// makes the fetch throw, to prove a failed call is manual.
+function fixtureFetch(map) {
+  return async (url) => {
+    for (const [key, value] of Object.entries(map)) {
+      if (String(url).includes(key)) {
+        if (value === "throw") throw new Error("network down");
+        return { status: value.status, ok: value.status >= 200 && value.status < 300, json: async () => value.body };
+      }
+    }
+    return { status: 404, ok: false, json: async () => ({}) };
+  };
+}
 
 const HONEY_GTIN = "09506000134352";
 const OLIVE_GTIN = "09506000134369";
@@ -95,7 +122,246 @@ test("Companies House check without a key returns manual, never pass", async () 
 test("CAC check with no RC number returns manual with the public search as the source", async () => {
   const result = await checkCompanyRegistry({ country: "NG", businessNumber: null, companyName: "Sunrise Bee Farm" });
   assert.equal(result.result, "manual");
-  assert.equal(result.source, "https://search.cac.gov.ng/home");
+  assert.equal(result.source, "https://icrp.cac.gov.ng/public-search/");
+});
+
+// ------------------------------------------- v0.9.1: Brazil, BrasilAPI
+
+test("BrasilAPI parsing: ATIVA and matching passes, not active or a different company fails, no record is manual", () => {
+  const active = parseBrasilApiRecord({
+    cnpj: "33000167000101",
+    razao_social: "PETROLEO BRASILEIRO S A PETROBRAS",
+    descricao_situacao_cadastral: "ATIVA",
+  }, "Petroleo Brasileiro S A Petrobras");
+  assert.equal(active.result, "pass");
+
+  const closed = parseBrasilApiRecord({
+    cnpj: "33000167000101",
+    razao_social: "PETROLEO BRASILEIRO S A PETROBRAS",
+    descricao_situacao_cadastral: "BAIXADA",
+  }, "Petroleo Brasileiro S A Petrobras");
+  assert.equal(closed.result, "fail");
+
+  const wrong = parseBrasilApiRecord({
+    cnpj: "33000167000101",
+    razao_social: "PETROLEO BRASILEIRO S A PETROBRAS",
+    descricao_situacao_cadastral: "ATIVA",
+  }, "Another Foods Ltd");
+  assert.equal(wrong.result, "fail");
+
+  const missing = parseBrasilApiRecord(null, "Petroleo Brasileiro S A Petrobras");
+  assert.equal(missing.result, "manual");
+});
+
+test("BrasilAPI live shape: fixture fetch passes for Petrobras, 404 is manual never fail, a failed call is manual never pass", async () => {
+  const fetchOk = fixtureFetch({
+    "brasilapi.com.br": { status: 200, body: { cnpj: "33000167000101", razao_social: "PETROLEO BRASILEIRO S A PETROBRAS", descricao_situacao_cadastral: "ATIVA" } },
+  });
+  const pass = await checkBrasilApi({ businessNumber: "33.000.167/0001-01", companyName: "Petroleo Brasileiro S A Petrobras", fetch: fetchOk });
+  assert.equal(pass.result, "pass");
+
+  const fetch404 = fixtureFetch({ "brasilapi.com.br": { status: 404, body: { message: "CNPJ not found" } } });
+  const notFound = await checkBrasilApi({ businessNumber: "33000167000101", companyName: "Petroleo Brasileiro S A Petrobras", fetch: fetch404 });
+  assert.equal(notFound.result, "manual");
+
+  const fetchDown = fixtureFetch({ "brasilapi.com.br": "throw" });
+  const down = await checkBrasilApi({ businessNumber: "33000167000101", companyName: "Petroleo Brasileiro S A Petrobras", fetch: fetchDown });
+  assert.equal(down.result, "manual");
+
+  const badFormat = await checkBrasilApi({ businessNumber: "123", companyName: "Petroleo Brasileiro S A Petrobras", fetch: fetchOk });
+  assert.equal(badFormat.result, "manual");
+});
+
+test("Brazil registry dispatch uses BrasilAPI, no key needed", async () => {
+  const fetchOk = fixtureFetch({
+    "brasilapi.com.br": { status: 200, body: { cnpj: "33000167000101", razao_social: "PETROLEO BRASILEIRO S A PETROBRAS", descricao_situacao_cadastral: "ATIVA" } },
+  });
+  const result = await checkCompanyRegistry({ country: "BR", businessNumber: "33000167000101", companyName: "Petroleo Brasileiro S A Petrobras", fetch: fetchOk });
+  assert.equal(result.result, "pass");
+  assert.match(result.source, /brasilapi/);
+});
+
+// ------------------------------------------- v0.9.1: EU VAT, VIES
+
+test("VIES parsing: valid and matching passes, invalid fails, wrong name fails, withheld name and unavailable are manual", () => {
+  const pass = parseViesResult({ isValid: true, vatNumber: "136743193", name: "Example GmbH", address: "Berlin" }, "Example GmbH");
+  assert.equal(pass.result, "pass");
+  assert.equal(pass.details.vatValidated, true);
+  assert.match(pass.reason, /not incorporation/);
+
+  const invalid = parseViesResult({ isValid: false, userError: "INVALID", name: "---", address: "---" }, "Example GmbH");
+  assert.equal(invalid.result, "fail");
+
+  const wrong = parseViesResult({ isValid: true, name: "Other GmbH", address: "Munich" }, "Example GmbH");
+  assert.equal(wrong.result, "fail");
+
+  const withheld = parseViesResult({ isValid: true, name: "---", address: "---" }, "Example GmbH");
+  assert.equal(withheld.result, "manual");
+
+  const down = parseViesResult({ isValid: false, userError: "MS_UNAVAILABLE", name: "---", address: "---" }, "Example GmbH");
+  assert.equal(down.result, "manual");
+});
+
+test("VIES fetch: fixture passes for an EU maker, and an EU maker with no VAT number is manual", async () => {
+  const fetchOk = fixtureFetch({
+    "ec.europa.eu": { status: 200, body: { isValid: true, vatNumber: "136743193", name: "Example GmbH", address: "Berlin", userError: "VALID" } },
+  });
+  const pass = await checkVatNumber({ country: "DE", vatNumber: "DE136743193", companyName: "Example GmbH", fetch: fetchOk });
+  assert.equal(pass.result, "pass");
+
+  const registry = await checkCompanyRegistry({ country: "DE", businessNumber: "HRB12345", vatNumber: "DE136743193", companyName: "Example GmbH", fetch: fetchOk });
+  assert.equal(registry.result, "pass");
+  assert.match(registry.source, /vies/);
+
+  const noVat = await checkCompanyRegistry({ country: "DE", businessNumber: "HRB12345", companyName: "Example GmbH", fetch: fetchOk });
+  assert.equal(noVat.result, "manual");
+  assert.match(noVat.reason, /No VAT number/);
+
+  const notEu = await checkVatNumber({ country: "GB", vatNumber: "GB123456789", companyName: "Example Foods Ltd", fetch: fetchOk });
+  assert.equal(notEu.result, "manual");
+});
+
+// ------------------------------------------- v0.9.1: US, SEC EDGAR
+
+test("SEC EDGAR parsing: Apple passes, a different company fails, no record is manual", () => {
+  const apple = parseSecEdgarSubmission({ cik: "0000320193", name: "Apple Inc.", tickers: ["AAPL"], entityType: "operating" }, "Apple Inc.");
+  assert.equal(apple.result, "pass");
+
+  const wrong = parseSecEdgarSubmission({ cik: "0000320193", name: "Apple Inc.", tickers: ["AAPL"] }, "Another Foods Ltd");
+  assert.equal(wrong.result, "fail");
+
+  const missing = parseSecEdgarSubmission(null, "Apple Inc.");
+  assert.equal(missing.result, "manual");
+});
+
+test("SEC EDGAR fetch: CIK lookup passes, ticker lookup passes through the ticker file, unknown ticker is manual", async () => {
+  const fetchOk = fixtureFetch({
+    "data.sec.gov": { status: 200, body: { cik: "0000320193", name: "Apple Inc.", tickers: ["AAPL"], entityType: "operating" } },
+    "company_tickers.json": { status: 200, body: { "0": { cik_str: 320193, ticker: "AAPL", title: "Apple Inc." } } },
+  });
+  const byCik = await checkSecEdgar({ businessNumber: "320193", companyName: "Apple Inc.", fetch: fetchOk });
+  assert.equal(byCik.result, "pass");
+
+  const byTicker = await checkSecEdgar({ ticker: "AAPL", companyName: "Apple Inc.", fetch: fetchOk });
+  assert.equal(byTicker.result, "pass");
+
+  const unknown = await checkSecEdgar({ ticker: "ZZZZ", companyName: "No Such Co", fetch: fetchOk });
+  assert.equal(unknown.result, "manual");
+
+  const dispatch = await checkCompanyRegistry({ country: "US", businessNumber: "320193", companyName: "Apple Inc.", fetch: fetchOk });
+  assert.equal(dispatch.result, "pass");
+  assert.match(dispatch.source, /sec\.gov/);
+
+  const privateCo = await checkCompanyRegistry({ country: "US", businessNumber: null, companyName: "Small Farm Co", fetch: fetchOk });
+  assert.equal(privateCo.result, "manual");
+  assert.match(privateCo.reason, /no single company register/);
+});
+
+// ------------------------------------------- v0.9.1: GLEIF, any country
+
+test("GLEIF parsing: ACTIVE and matching passes, inactive or wrong country or wrong name fails, no record fails", () => {
+  // Real GLEIF shape, verified live against Apple Inc.: the
+  // entity status is entity.status, the jurisdiction is
+  // "US-CA", and the local number is entity.registeredAs.
+  const record = {
+    id: "HWUPKR0MPOU8FGXBT394",
+    attributes: {
+      lei: "HWUPKR0MPOU8FGXBT394",
+      entity: { legalName: { name: "Apple Inc." }, jurisdiction: "US-CA", status: "ACTIVE", registeredAs: "320193" },
+      registration: { status: "ISSUED" },
+    },
+  };
+  const pass = parseGleifRecord(record, { companyName: "Apple Inc.", country: "US", businessNumber: "320193" });
+  assert.equal(pass.result, "pass");
+
+  const inactive = parseGleifRecord({ ...record, attributes: { ...record.attributes, entity: { ...record.attributes.entity, status: "INACTIVE" } } }, { companyName: "Apple Inc.", country: "US" });
+  assert.equal(inactive.result, "fail");
+
+  const wrongCountry = parseGleifRecord(record, { companyName: "Apple Inc.", country: "GB" });
+  assert.equal(wrongCountry.result, "fail");
+
+  const wrongName = parseGleifRecord(record, { companyName: "Another Foods Ltd", country: "US" });
+  assert.equal(wrongName.result, "fail");
+
+  const missing = parseGleifRecord(null, { companyName: "Apple Inc.", country: "US" });
+  assert.equal(missing.result, "fail");
+});
+
+test("GLEIF fetch: a supplied LEI passes for any country, a 404 for a made up LEI fails, no LEI is manual", async () => {
+  // The GLEIF single record endpoint returns { data: {...} },
+  // in JSON:API, so the fixture uses that shape.
+  const single = await checkGleif({ lei: "HWUPKR0MPOU8FGXBT394", companyName: "Apple Inc.", country: "US", fetch: async () => ({ status: 200, ok: true, json: async () => ({ data: { id: "HWUPKR0MPOU8FGXBT394", attributes: { lei: "HWUPKR0MPOU8FGXBT394", entity: { legalName: { name: "Apple Inc." }, jurisdiction: "US-CA", status: "ACTIVE", registeredAs: "320193" }, registration: { status: "ISSUED" } } } }) }) });
+  assert.equal(single.result, "pass");
+
+  const notFound = await checkGleif({ lei: "AAAAAAAAAAAAAAAAAAAA", companyName: "Apple Inc.", country: "US", fetch: async () => ({ status: 404, ok: false, json: async () => ({}) }) });
+  assert.equal(notFound.result, "fail");
+
+  const noLei = await checkGleif({ companyName: "Apple Inc.", country: "US", fetch: async () => ({ status: 200, ok: true, json: async () => ({}) }) });
+  assert.equal(noLei.result, "manual");
+
+  const anyCountry = await checkCompanyRegistry({ country: "KE", businessNumber: null, lei: "HWUPKR0MPOU8FGXBT394", companyName: "Apple Inc.", fetch: async () => ({ status: 200, ok: true, json: async () => ({ data: { id: "HWUPKR0MPOU8FGXBT394", attributes: { lei: "HWUPKR0MPOU8FGXBT394", entity: { legalName: { name: "Apple Inc." }, jurisdiction: "US-CA", status: "ACTIVE", registeredAs: "320193" }, registration: { status: "ISSUED" } } } }) }) });
+  // Jurisdiction US does not match country KE, so this is a fail, not a pass.
+  assert.equal(anyCountry.result, "fail");
+});
+
+// ------------------------------------------- v0.9.1: OpenCorporates
+
+test("OpenCorporates parsing: Active and matching passes, not found is manual never fail, dissolved fails, RC digits match", () => {
+  const pass = parseOpenCorporatesCompanies(
+    [{ company: { name: "SUNRISE BEE FARM LTD", company_number: "123456", current_status: "Active", jurisdiction_code: "ng" } }],
+    { companyName: "Sunrise Bee Farm", country: "NG", businessNumber: "RC123456" });
+  assert.equal(pass.result, "pass");
+
+  const notFound = parseOpenCorporatesCompanies([], { companyName: "Sunrise Bee Farm", country: "NG", businessNumber: "RC123456" });
+  assert.equal(notFound.result, "manual");
+
+  const dissolved = parseOpenCorporatesCompanies(
+    [{ name: "SUNRISE BEE FARM LTD", company_number: "123456", current_status: "Dissolved", jurisdiction_code: "ng" }],
+    { companyName: "Sunrise Bee Farm", country: "NG", businessNumber: "RC123456" });
+  assert.equal(dissolved.result, "fail");
+
+  const wrongName = parseOpenCorporatesCompanies(
+    [{ name: "OTHER FOODS LTD", company_number: "123456", current_status: "Active", jurisdiction_code: "ng" }],
+    { companyName: "Sunrise Bee Farm", country: "NG", businessNumber: "RC123456" });
+  assert.equal(wrongName.result, "fail");
+});
+
+test("OpenCorporates fetch: no token is manual, a 401 is manual, a fixture record passes", async () => {
+  const noToken = await checkOpenCorporates({ country: "NG", businessNumber: "RC123456", companyName: "Sunrise Bee Farm", fetch: fixtureFetch({}) });
+  assert.equal(noToken.result, "manual");
+  assert.match(noToken.reason, /free API token/);
+
+  const badToken = await checkOpenCorporates({ country: "NG", businessNumber: "RC123456", companyName: "Sunrise Bee Farm", token: "bad-token", fetch: async () => ({ status: 401, ok: false, json: async () => ({}) }) });
+  assert.equal(badToken.result, "manual");
+
+  const fetchOk = fixtureFetch({
+    "api.opencorporates.com": { status: 200, body: { results: { companies: [{ company: { name: "SUNRISE BEE FARM LTD", company_number: "123456", current_status: "Active", jurisdiction_code: "ng" } }] } } },
+  });
+  const pass = await checkOpenCorporates({ country: "NG", businessNumber: "RC123456", companyName: "Sunrise Bee Farm", token: "free-token", fetch: fetchOk });
+  assert.equal(pass.result, "pass");
+
+  const ngDispatch = await checkCompanyRegistry({ country: "NG", businessNumber: "RC123456", companyName: "Sunrise Bee Farm", openCorporatesToken: "free-token", fetch: fetchOk });
+  assert.equal(ngDispatch.result, "pass");
+
+  const ngNoToken = await checkCompanyRegistry({ country: "NG", businessNumber: "RC123456", companyName: "Sunrise Bee Farm", fetch: fetchOk });
+  assert.equal(ngNoToken.result, "manual");
+  assert.match(ngNoToken.reason, /CAC public search/);
+});
+
+// ------------------------------------------- v0.9.1: country table
+
+test("registryCheckForCountry tells the truth per country", () => {
+  assert.equal(registryCheckForCountry("GB").automatic, true);
+  assert.match(registryCheckForCountry("GB").source, /company-information/);
+  assert.equal(registryCheckForCountry("BR").automatic, true);
+  assert.equal(registryCheckForCountry("NG").automatic, true);
+  assert.match(registryCheckForCountry("NG").note, /no public API/);
+  assert.equal(registryCheckForCountry("US").automatic, true);
+  assert.equal(registryCheckForCountry("FR").automatic, true);
+  assert.equal(EU_COUNTRIES.has("FR"), true);
+  assert.equal(EU_COUNTRIES.has("GB"), false);
+  assert.equal(registryCheckForCountry("XX").automatic, false);
+  assert.equal(registryCheckForCountry("KE").automatic, false);
 });
 
 test("Domain TXT proof parsing: quoted token found, absent token not found", () => {
@@ -333,6 +599,52 @@ test("Free fallback GTIN is deterministic, valid, and in the restricted circulat
   assert.equal(pass.details.path, "trueorigin-free-id");
   const wrong = checkFallback({ ...input, gtin: "09506000134352" });
   assert.equal(wrong.result, "fail");
+});
+
+test("runAllChecks gives Verified for a Brazilian maker through BrasilAPI, and for a US public company through EDGAR", async () => {
+  const fetchBr = fixtureFetch({
+    "brasilapi.com.br": { status: 200, body: { cnpj: "33000167000101", razao_social: "PETROLEO BRASILEIRO S A PETROBRAS", descricao_situacao_cadastral: "ATIVA" } },
+  });
+  const br = await runAllChecks({
+    companyName: "Petroleo Brasileiro S A Petrobras",
+    country: "BR",
+    gtin: "01234567800011",
+    gs1CompanyPrefix: "12345678",
+    businessNumber: "33000167000101",
+    domain: "petrobras.example",
+    email: "hello@petrobras.example",
+    domainToken: "TO-PETRO-1",
+    brand: "Petrobras",
+  }, {
+    gs1Lookup: async () => ({ found: true, companyName: "Petroleo Brasileiro S A Petrobras", gs1CompanyPrefix: "12345678" }),
+    fetch: fetchBr,
+    trademarkResults: [{ mark: "Petrobras", owner: "Petroleo Brasileiro S A Petrobras", status: "Registered", jurisdictions: ["BR"] }],
+    txtRecords: ['"trueorigin-verify=TO-PETRO-1"'],
+  });
+  assert.equal(br.checks.find((c) => c.check === "registry").result, "pass");
+  assert.equal(br.recommendation, "Verified");
+
+  const fetchUs = fixtureFetch({
+    "data.sec.gov": { status: 200, body: { cik: "0000320193", name: "Apple Inc.", tickers: ["AAPL"], entityType: "operating" } },
+  });
+  const us = await runAllChecks({
+    companyName: "Apple Inc.",
+    country: "US",
+    gtin: "01234567800011",
+    gs1CompanyPrefix: "12345678",
+    businessNumber: "320193",
+    domain: "apple.example",
+    email: "hello@apple.example",
+    domainToken: "TO-APPLE-1",
+    brand: "Apple",
+  }, {
+    gs1Lookup: async () => ({ found: true, companyName: "Apple Inc.", gs1CompanyPrefix: "12345678" }),
+    fetch: fetchUs,
+    trademarkResults: [{ mark: "Apple", owner: "Apple Inc.", status: "Registered", jurisdictions: ["US"] }],
+    txtRecords: ['"trueorigin-verify=TO-APPLE-1"'],
+  });
+  assert.equal(us.checks.find((c) => c.check === "registry").result, "pass");
+  assert.equal(us.recommendation, "Verified");
 });
 
 test("runFallbackChecks gives Verified without GS1, and says so in the path", async () => {
