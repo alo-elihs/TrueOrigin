@@ -1,0 +1,12 @@
+name = "trueorigin-relayer"
+main = "relayer/worker.mjs"
+compatibility_date = "2026-12-08"
+[vars]
+AMOY_RPC_URL = "https://polygon-amoy-bor-rpc.publicnode.com"
+CONTRACT_ADDRESS = "0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7"
+RELAYER_APPROVED_DOMAINS = ""
+RELAYER_ALLOWED_ORIGINS = "https://alo-elihs.github.io,http://localhost:8787"
+RELAYER_DAILY_SPEND_CAP_POL = "1.0"
+[[kv_namespaces]]
+binding = "RELAYER_KV"
+id = "fd6aabe5a5204eaeb4362492b2d4e6db"
