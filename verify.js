@@ -327,24 +327,79 @@
   };
   var currentLanguage = "en";
   function setLanguage(lang) {
+    /* v0.8 i18n: the language files own the language. When
+       core/i18n.js is loaded, it is the source of truth, and this
+       keeps the verdict language in sync with the page language.
+       Without it, the built in English and French tables below
+       still work, so old pages and tests keep working. */
+    if (global.TrueOriginI18n && global.TrueOriginI18n.setLanguage) {
+      currentLanguage = global.TrueOriginI18n.setLanguage(lang);
+      return currentLanguage;
+    }
     currentLanguage = (String(lang || "en").toLowerCase().indexOf("fr") === 0) ? "fr" : "en";
     return currentLanguage;
   }
-  function getLanguage() { return currentLanguage; }
+  function getLanguage() {
+    if (global.TrueOriginI18n && global.TrueOriginI18n.getLanguage) {
+      return global.TrueOriginI18n.getLanguage();
+    }
+    return currentLanguage;
+  }
+  /* English verdict title to i18n key, so the language files can
+     translate every verdict. The built in tables below are the
+     fallback when i18n.js is not loaded, or a key is missing. */
+  var VERDICT_TITLE_KEYS = {
+    "Authentic, first use": "authenticFirstUse",
+    "Scanned before": "scannedBefore",
+    "Already used": "alreadyUsed",
+    "Deactivated": "deactivated",
+    "Not found": "notFound",
+    "Not registered on TrueOrigin": "notRegistered",
+    "Chain could not be reached": "chainUnreachable",
+    "Checksum does not match": "checksumMismatch",
+    "Signature does not match": "signatureMismatch",
+    "Record changed": "recordChanged",
+    "Unverified producer": "unverifiedProducer",
+    "Pending verification": "pendingVerification",
+    "Maker deactivated after a claim": "makerDeactivated",
+    "Expired": "expired",
+    "Expiring soon": "expiringSoon",
+    "Record not available to check": "recordNotAvailable",
+    "You are offline": "offline",
+    "Cannot verify concealed code": "cannotVerifyConcealed"
+  };
+  var VERDICT_DETAIL_KEYS = {
+    "Expired": "detailExpired",
+    "Expiring soon": "detailExpiringSoon",
+    "Record not available to check": "detailRecordNotAvailable",
+    "You are offline": "detailOffline",
+    "Cannot verify concealed code": "detailCannotVerifyConcealed"
+  };
   function translateTitle(title, lang) {
     var l = lang || currentLanguage;
+    if (global.TrueOriginI18n && global.TrueOriginI18n.hasTranslation) {
+      var key = VERDICT_TITLE_KEYS[title];
+      if (key && global.TrueOriginI18n.hasTranslation(key, l)) {
+        return global.TrueOriginI18n.t(key, l);
+      }
+    }
     var table = VERDICT_STRINGS[l] || VERDICT_STRINGS.en;
     return table[title] || VERDICT_STRINGS.en[title] || title;
   }
   function localizeVerdict(verdict, lang) {
     var l = lang || currentLanguage;
-    if (l !== "fr" || !verdict) { return verdict; }
+    if (l === "en" || !verdict) { return verdict; }
     var out = {};
     var k = "";
     for (k in verdict) { out[k] = verdict[k]; }
-    out.title = translateTitle(verdict.title, "fr");
-    if (VERDICT_DETAILS_FR[verdict.title]) { out.detail = VERDICT_DETAILS_FR[verdict.title]; }
-    out.language = "fr";
+    out.title = translateTitle(verdict.title, l);
+    var dkey = VERDICT_DETAIL_KEYS[verdict.title];
+    if (dkey && global.TrueOriginI18n && global.TrueOriginI18n.hasTranslation && global.TrueOriginI18n.hasTranslation(dkey, l)) {
+      out.detail = global.TrueOriginI18n.t(dkey, l);
+    } else if (l === "fr" && VERDICT_DETAILS_FR[verdict.title]) {
+      out.detail = VERDICT_DETAILS_FR[verdict.title];
+    }
+    out.language = l;
     return out;
   }
 
