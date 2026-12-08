@@ -21,7 +21,7 @@ Each unit has its own unique identity.
    is one string, 24 characters, no separators in storage. The producer
    tool generates them with `generateWalletSerials` in `core/identity.js`.
    The full spec is in the section below.
-5. For producers without a GS1 prefix, the architecture allows a free standards shaped fallback identifier in the same pattern, so cost is not a gate. That fallback is not in v0.1, it is a planned addition.
+5. For producers without a GS1 prefix, the architecture allows a free standards shaped fallback identifier in the same pattern, so cost is not a gate. That fallback is built in v0.8-verify, in `verification/checks.mjs`: a deterministic 14 digit GTIN starting 02, in the GS1 restricted circulation range, derived from the company name, business number, and country, with a real GS1 check digit. The scan says "Verified via TrueOrigin free ID, not GS1".
 
 ## Wallet style serials, v0.2
 
