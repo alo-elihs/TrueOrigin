@@ -16,7 +16,7 @@
     "export-epcis": "node scripts/export-epcis.mjs",
     "generate-config": "node scripts/generate-config.mjs",
     "register-demo": "node scripts/register-demo.mjs",
-    "test": "node --test test/test.mjs test/epcis.mjs test/config.mjs test/scan-v08.mjs",
+    "test": "node --test test/test.mjs test/epcis.mjs test/config.mjs test/scan-v08.mjs test/i18n.mjs",
     "test:relayer": "node --test test/relayer.mjs",
     "relayer": "node relayer/server.mjs",
     "register-live-test": "node scripts/register-live-test.mjs",
