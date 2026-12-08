@@ -45,13 +45,24 @@ Anyone can read it. Anyone can scan it free, with no app, no account, no token a
 
 Use these serials in the scan page. They are also in `data/examples.json`.
 
-1. `HON2026A001` is a honey jar that has never been scanned. Expect Green.
-2. `HON2026A002` is a honey jar that has been scanned before in Paris and London. Scan it again and expect Amber, with the earlier scans shown.
-3. `HON2026A003` is a honey jar whose concealed code was already used in New York. Expect Red.
-4. `OLV2026B001` is an olive oil bottle that has never been scanned. Expect Green.
-5. `OLV2026B002` is an olive oil bottle that was deactivated after a recall. Expect Red.
+1. `HON2026A001` is a honey jar that has never been scanned. Expect Green. Registered on chain, Polygon Amoy.
+2. `HON2026A002` is a honey jar that has been scanned before in Paris and London. Scan it again and expect Amber, with the earlier scans shown. Demo only, not on chain.
+3. `HON2026A003` is a honey jar whose concealed code was already used in New York. Expect Red. Demo only, not on chain.
+4. `OLV2026B001` is an olive oil bottle that has never been scanned. Expect Green. Registered on chain, Polygon Amoy.
+5. `OLV2026B002` is an olive oil bottle that was deactivated after a recall. Expect Red. Demo only, not on chain.
 
 Full GS1 Digital Links also work. Try `https://id.gs1.org/01/09506000134352/21/HON2026A001`
+
+## Live on Polygon Amoy
+
+The v0.2 contract is deployed on the Polygon Amoy testnet, chain id 80002.
+
+1. Contract `ProductRegistry` at `0xA1DA8f0690d9E0596cE5558d8479592BADf3c361`, explorer `https://amoy.polygonscan.com/address/0xA1DA8f0690d9E0596cE5558d8479592BADf3c361`.
+2. Maker and deployer is `0x359AB59569B50AA28346D5404CeeAfDF4B626c87`.
+3. `HON2026A001` is registered in block 54907744, `OLV2026B001` in block 54907749, both with real maker signatures.
+4. The scan page reads the chain first, with free view calls, no wallet and no gas. It uses ethers.js from a CDN and the public RPC `https://polygon-amoy-bor-rpc.publicnode.com`, with `https://rpc-amoy.polygon.technology` as backup.
+5. For each serial the page first checks the wallet style checksum, then calls `isSerialUsed`, `getProduct`, `getEvents` and `verifyProduct` on chain. If the serial is not on chain, or the chain cannot be reached, the page falls back to the local demo data and says so plainly. The scan page does not record scans on chain. That still needs a gas paying relayer.
+6. The contract source is in `contracts/ProductRegistry.sol`, the ABI is in `build/ProductRegistry.json`, and the full chain doc is in `docs/BLOCKCHAIN.md`.
 
 ## How to run locally
 
