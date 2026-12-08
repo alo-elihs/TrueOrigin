@@ -1,10 +1,12 @@
 {
   "network": "amoy",
   "chainId": 80002,
-  "version": "0.4.0",
-  "contract": "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9",
-  "previousContract": "0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5",
-  "deployer": "0x359AB59569B50AA28346D5404CeeAfDF4B626c87",
-  "deployedAt": "2026-12-08T12:32:40.865Z",
-  "explorer": "https://amoy.polygonscan.com/address/0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9"
+  "version": "0.8.0",
+  "contract": "0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7",
+  "viewsContract": "0x18e018F13884f6eaaE01ac2b44ac3e2affffEfF1",
+  "directoryContract": "0x18AAC3dD7f1b4703042AEE002660dFE989ccfA34",
+  "previousContract": "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9",
+  "deployer": "0xDDD8ddd03AfE9C508c450979BA9bEC63f46526Dc",
+  "deployedAt": "2026-12-08T16:30:45.079Z",
+  "explorer": "https://amoy.polygonscan.com/address/0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7"
 }
