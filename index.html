@@ -43,11 +43,11 @@ input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #9aa89d;bor
 <p><button class="btn" type="submit">Check this code</button></p>
 </form>
 <div class="demoGrid">
-<button class="demoBtn" onclick="location.href='scan.html?code=HON2026A001'"><strong>HON2026A001, honey, never scanned</strong><span class="small">Expect Green, first use</span></button>
-<button class="demoBtn" onclick="location.href='scan.html?code=HON2026A002'"><strong>HON2026A002, honey, scanned before</strong><span class="small">Expect Amber, with earlier scans shown</span></button>
-<button class="demoBtn" onclick="location.href='scan.html?code=HON2026A003'"><strong>HON2026A003, honey, concealed code used</strong><span class="small">Expect Red, already used</span></button>
-<button class="demoBtn" onclick="location.href='scan.html?code=OLV2026B001'"><strong>OLV2026B001, olive oil, never scanned</strong><span class="small">Expect Green, first use</span></button>
-<button class="demoBtn" onclick="location.href='scan.html?code=OLV2026B002'"><strong>OLV2026B002, olive oil, deactivated</strong><span class="small">Expect Red, recall</span></button>
+<button class="demoBtn" onclick="location.href='scan.html?code=HON2026A001'"><strong>HON2026A001, honey, never scanned</strong><span class="small">Expect Green, first use, on chain</span></button>
+<button class="demoBtn" onclick="location.href='scan.html?code=HON2026A002'"><strong>HON2026A002, honey, scanned before</strong><span class="small">Expect Amber, with earlier scans shown, demo only</span></button>
+<button class="demoBtn" onclick="location.href='scan.html?code=HON2026A003'"><strong>HON2026A003, honey, concealed code used</strong><span class="small">Expect Red, already used, demo only</span></button>
+<button class="demoBtn" onclick="location.href='scan.html?code=OLV2026B001'"><strong>OLV2026B001, olive oil, never scanned</strong><span class="small">Expect Green, first use, on chain</span></button>
+<button class="demoBtn" onclick="location.href='scan.html?code=OLV2026B002'"><strong>OLV2026B002, olive oil, deactivated</strong><span class="small">Expect Red, recall, demo only</span></button>
 </div>
 </div>
 
@@ -83,9 +83,9 @@ input{width:100%;box-sizing:border-box;padding:12px;border:1px solid #9aa89d;bor
 <p><a href="docs/ARCHITECTURE.md">Read the architecture</a> and <a href="docs/PROPOSAL.md">read the full proposal</a>. Or <a href="https://github.com">start on GitHub</a> when you are ready to contribute.</p>
 </div>
 
-<p class="small">Demo only. The demo ledger runs in your browser, in local storage, with sample honey and olive oil records. A real launch still needs verified maker onboarding, lab signing, and a neutral foundation. See the proposal for the full list.</p>
+<p class="small">Live on chain, v0.2. HON2026A001 and OLV2026B001 are registered on the ProductRegistry contract on Polygon Amoy, and the scan page reads the chain first. The other demo serials are local demo data, not on chain. A real launch still needs verified maker onboarding, lab signing, and a neutral foundation. See the proposal for the full list.</p>
 </main>
-<footer>TrueOrigin v0.1, open source, Apache 2.0. Built to run free on GitHub Pages.</footer>
+<footer>TrueOrigin v0.2, open source, Apache 2.0. Built to run free on GitHub Pages. On chain: Polygon Amoy, contract <a href="https://amoy.polygonscan.com/address/0xA1DA8f0690d9E0596cE5558d8479592BADf3c361">0xA1DA8f0690d9E0596cE5558d8479592BADf3c361</a>.</footer>
 <script src="core/identity.js"></script>
 <script src="core/ledger.js"></script>
 <script src="verify.js"></script>
