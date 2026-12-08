@@ -99,6 +99,13 @@ export async function startRelayerServer(options) {
     approvedDomains,
     allowedOrigins,
     dailySpendCapPol: env.RELAYER_DAILY_SPEND_CAP_POL || undefined,
+    // v0.8-verify: both are server side secrets only, never in
+    // the browser or in GitHub. The Companies House key is a free
+    // REST API key from developer.company-information.service.gov.uk.
+    // The operator key is any strong random string the operator
+    // invents, used only for the review queue and lab registry.
+    companiesHouseKey: env.COMPANIES_HOUSE_KEY || undefined,
+    operatorKey: env.RELAYER_OPERATOR_KEY || undefined,
   });
 
   async function saveStore() {
