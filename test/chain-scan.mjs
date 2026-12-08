@@ -26,7 +26,7 @@ const LIVE_SERIAL = liveTest.serials[0];
 const LIVE_GTIN = liveTest.gtin;
 
 test("chain config points at the live v0.4 Amoy contract", () => {
-  assert.equal(Verify.chain.address, "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9");
+  assert.equal(Verify.chain.address, "0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7");
   assert.equal(Verify.chain.chainId, 80002);
   assert.equal(Verify.chain.rpcs[0], "https://polygon-amoy-bor-rpc.publicnode.com");
   assert.ok(Verify.chain.abi.some((f) => f.startsWith("function verifyProduct")));
