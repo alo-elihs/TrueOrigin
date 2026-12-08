@@ -45,19 +45,50 @@ Anyone can read it. Anyone can scan it free, with no app, no account, no token a
 
 Use these serials in the scan page. They are also in `data/examples.json`.
 
-1. `HON2026A001` is a honey jar that has never been scanned. Expect Green in Test mode. It was registered on the v0.2 contract, not on the v0.3 contract, so Live mode shows Not registered. Use a v0.3 live serial from the producer tool to see a live Green.
+1. `HON2026A001` is a honey jar that has never been scanned. Expect Green in Test mode. It was registered on the v0.2 contract, not on the v0.4 contract, so Live mode shows Not registered. Use a v0.4 live serial from the producer tool to see a live Green.
 2. `HON2026A002` is a honey jar that has been scanned before in Paris and London. Scan it again and expect Amber, with the earlier scans shown. Demo only, not on chain.
 3. `HON2026A003` is a honey jar whose concealed code was already used in New York. Expect Red. Demo only, not on chain.
-4. `OLV2026B001` is an olive oil bottle that has never been scanned. Expect Green in Test mode. It was registered on the v0.2 contract, not on the v0.3 contract, so Live mode shows Not registered.
+4. `OLV2026B001` is an olive oil bottle that has never been scanned. Expect Green in Test mode. It was registered on the v0.2 contract, not on the v0.4 contract, so Live mode shows Not registered.
 5. `OLV2026B002` is an olive oil bottle that was deactivated after a recall. Expect Red. Demo only, not on chain.
 
 Full GS1 Digital Links also work. Try `https://id.gs1.org/01/09506000134352/21/HON2026A001`
 
-## Live on Polygon Amoy, v0.3
+## v0.4 verified maker system, deployed live
 
-The v0.3 contract is deployed on the Polygon Amoy testnet, chain id 80002. This is live, not demo: producers register real batches on chain, and shoppers scan them live.
+In v0.3 any producer could self register, so a scammer could
+register first with a real company name and GTIN and generate
+serials for fake products. The chain proves who signed a record,
+not that the signer is the real company. v0.4 adds verification
+before trust: four levels, 0 Unverified, 1 Pending, 2 Verified,
+3 Certified. A full Green is only for Verified or Certified
+makers. An Unverified maker gets Amber, never Green, even when
+the chain record checks out. A maker claims a company prefix with
+domain and GS1 proof, a duplicate claim is rejected, and a real
+company can file a dispute, which the owner resolves by moving
+the prefix and deactivating the squatter and their products.
 
-1. Contract `ProductRegistry` v0.3 at `0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5`, explorer `https://amoy.polygonscan.com/address/0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5`. Previous v0.2 contract was `0xA1DA8f0690d9E0596cE5558d8479592BADf3c361`.
+The producer page has a Verify my company flow: legal name,
+business registration, GS1 company prefix, domain, and a company
+email from that domain, plus business and GS1 certificate files,
+hashed in the browser. Only the hash goes on chain, never the
+files. The scan page shows the verification level, the GS1
+company prefix, and the domain on every result, with a link to
+the public verified makers list on `makers.html`, and a Report a
+fake form that saves a report on your device as JSON. Verification
+is human at first. A determined scammer with fake papers could
+still pass a first check. The blockchain proves a record was not
+changed after it was written. Verification proves who made it.
+
+The v0.4 contract is deployed live on Amoy. The live contract is v0.4. The on chain verification test, `node scripts/register-verify-test.mjs`, is BLOCKED on test POL: after the v0.4 deploy the deployer holds 0.0407 test POL, and the test needs 0.4 test POL to fund two fresh makers with 0.2 each. It was run and failed at the first funding step with insufficient funds, nothing was spent. Get more free test POL from the Polygon faucet first, then run the test. See
+`docs/BLOCKCHAIN.md` for the full model, the evidence required
+for each level, the prefix claim and dispute process, and the
+scan verdict table by level.
+
+## Live on Polygon Amoy, v0.4
+
+The v0.4 contract is deployed on the Polygon Amoy testnet, chain id 80002. This is live, not demo: producers register real batches on chain, and shoppers scan them live.
+
+1. Contract `ProductRegistry` v0.4 at `0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9`, explorer `https://amoy.polygonscan.com/address/0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9`. Deploy tx `0x99e627fe22a8b95e2139ccfe6c83d7fba8eb96c7634ff3f44508d5719629efe5`, block 54910329. Previous v0.3 contract was `0xf85a2cd23950A0E6aedf310Ffb88cbf9110966b5`.
 2. Maker and deployer is `0x359AB59569B50AA28346D5404CeeAfDF4B626c87`.
 3. Live test: an open maker registered on chain, then batch registered 3 units in one transaction, block 54908911, tx `0xc43fe1c8ca0e0b0cdd4058085fd2b64e3e345f0643d04ccaf55ac81046b2a15a`, serials TESTHONEJDRT3H3WFVT5G50C, TESTHONEA2CRS4WGZTC3LOOP, TESTHONE7AP81ME13HMXRDYN, all verified on chain.
 4. The scan page is Live by default. It reads the chain first, with free view calls, no wallet and no gas. It uses ethers.js from a CDN and the public RPC `https://polygon-amoy-bor-rpc.publicnode.com`, with `https://rpc-amoy.polygon.technology` as backup.
