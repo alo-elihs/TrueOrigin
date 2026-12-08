@@ -21,6 +21,7 @@ import {
   isOriginAllowed,
   corsHeadersFor,
   productVerdict,
+  isDomainAutoApproved,
 } from "../relayer/handler.mjs";
 import {
   encryptStoreText,
@@ -61,6 +62,16 @@ function createMockChain() {
       const m = state.makers.get(address);
       return !!m && !m.deactivated;
     },
+    async getMakerProfile(address) {
+      const m = state.makers.get(address);
+      const p = m?.profile || {};
+      return {
+        companyPrefix: p.companyPrefix || "",
+        domain: p.domain || "",
+        gs1Prefix: p.gs1Prefix || "",
+        businessReg: p.businessReg || "",
+      };
+    },
     async isDeactivated(address) {
       return !!state.makers.get(address)?.deactivated;
     },
@@ -86,6 +97,7 @@ function createMockChain() {
       if (!m) throw new Error("maker is not registered");
       m.level = 1;
       m.evidenceHash = evidenceHash;
+      m.profile = { companyPrefix: "", domain, gs1Prefix, businessReg };
       return { hash: "0xverify0000000000000000000000000000000000000000000000000000000001", blockNumber: 1 };
     },
     async claimCompanyPrefix(wallet, companyPrefix, gs1Prefix, domainProofHash, gs1ProofHash) {
@@ -168,7 +180,10 @@ function makeRelayer(config = {}) {
   const relayer = createRelayer({
     chain,
     store: config.store || createStore(),
-    approvedDomains: APPROVED,
+    // v0.8.1: the allowlist is optional only, an empty list
+    // refuses nothing. Tests that need the old list pass it in,
+    // tests for automatic approval pass [].
+    approvedDomains: config.approvedDomains !== undefined ? config.approvedDomains : APPROVED,
     dailySpendCapPol: config.dailySpendCapPol,
     allowedOrigins: config.allowedOrigins,
     // v0.8-verify: injected check lookups, so tests never touch
@@ -280,8 +295,8 @@ test("register-maker creates a custodial maker account, level 0, and is idempote
   assert.equal(chain.state.fundCalls.length, 1, "second call must not fund a new wallet");
 });
 
-test("register-maker rejects a bad email, a domain mismatch, and a domain not on the allowlist", async () => {
-  const { relayer } = makeRelayer();
+test("register-maker rejects a bad email and a domain mismatch, but any domain can register, v0.8.1 automatic approval", async () => {
+  const { relayer } = makeRelayer({ approvedDomains: [] });
   const badEmail = await call(relayer, "POST", "/register-maker", {
     name: "X", email: "not-an-email", domain: "sunrisebee.example", companyPrefix: "SUNR",
   });
@@ -291,11 +306,14 @@ test("register-maker rejects a bad email, a domain mismatch, and a domain not on
     name: "X", email: "hello@other.example", domain: "sunrisebee.example", companyPrefix: "SUNR",
   });
   assert.equal(mismatch.status, 400);
-  const notAllowed = await call(relayer, "POST", "/register-maker", {
+  // v0.8.1: no allowlist gate. A domain that was never listed
+  // can register, it just starts Unverified, level 0, with no
+  // Live batch and no Green until it is verified.
+  const fresh = await call(relayer, "POST", "/register-maker", {
     name: "X", email: "hello@scammer.example", domain: "scammer.example", companyPrefix: "SUNR",
   });
-  assert.equal(notAllowed.status, 403);
-  assert.equal(notAllowed.json.error, "producer-not-approved");
+  assert.equal(fresh.status, 200, JSON.stringify(fresh.json));
+  assert.equal(fresh.json.level, 0);
 });
 
 test("register-maker binds a producer wallet only with a valid bind signature", async () => {
@@ -1161,4 +1179,107 @@ test("v0.8-verify: a producer without GS1 uses the free TrueOrigin ID path on a 
   assert.equal(live.json.verification.fallbackGtin, fallbackGtin);
   assert.equal(live.json.verification.checks[0].check, "fallback");
   assert.equal(live.json.verification.checks[0].result, "pass");
+});
+
+// ------------------------------------------------------- v0.8.1:
+// automatic domain approval. No manual allowlist gate: an
+// empty RELAYER_APPROVED_DOMAINS refuses nothing. A domain is
+// approved automatically when its maker is Verified or
+// Certified on chain, the domain matches the maker profile
+// domain on chain, and the automatic checks do not fail.
+
+test("v0.8.1: health reports approvedDomains as automatic, not 0", async () => {
+  const { relayer } = makeRelayer({ approvedDomains: [] });
+  const res = await call(relayer, "GET", "/health", null);
+  assert.equal(res.status, 200);
+  assert.equal(res.json.approvedDomains, "automatic");
+  assert.equal(res.json.approvedDomainsMode, "automatic");
+  assert.match(res.json.domainApproval, /Verified or Certified/);
+  assert.equal(res.json.dailySpendCapPol, "1.0");
+});
+
+test("v0.8.1: isDomainAutoApproved needs Verified, a matching profile domain, and no failed check", async () => {
+  assert.equal(isDomainAutoApproved({ level: 2, profileDomain: "sunrisebee.example", emailDomain: "sunrisebee.example", checksFailed: false }), true);
+  assert.equal(isDomainAutoApproved({ level: 3, profileDomain: "sunrisebee.example", emailDomain: "sunrisebee.example", checksFailed: false }), true);
+  assert.equal(isDomainAutoApproved({ level: 0, profileDomain: "sunrisebee.example", emailDomain: "sunrisebee.example", checksFailed: false }), false, "Unverified is never auto approved");
+  assert.equal(isDomainAutoApproved({ level: 1, profileDomain: "sunrisebee.example", emailDomain: "sunrisebee.example", checksFailed: false }), false, "Pending is never auto approved");
+  assert.equal(isDomainAutoApproved({ level: 2, profileDomain: "other.example", emailDomain: "sunrisebee.example", checksFailed: false }), false, "a domain that does not match the maker profile is refused");
+  assert.equal(isDomainAutoApproved({ level: 2, profileDomain: "sunrisebee.example", emailDomain: "sunrisebee.example", checksFailed: true }), false, "a failed automatic check never auto approves");
+});
+
+test("v0.8.1: a Verified maker on a brand new domain gets a Live batch with an empty allowlist", async () => {
+  const { relayer, chain } = makeRelayer({ approvedDomains: [], checksOverrides: PASS_OVERRIDES });
+  const { wallet } = await setupLiveMaker(relayer, chain, {
+    name: "Sunrise Bee Farm", email: "hello@brandnew.example", domain: "brandnew.example",
+    companyPrefix: "NEWF", gs1Prefix: "9506000", businessReg: "12345678", country: "GB",
+  });
+  // setupLiveMaker claims the prefix and sets level 2, with
+  // no allowlist anywhere. The Live batch must go through.
+  const live = await authed(relayer, "/register-batch", batchBody("hello@brandnew.example", { companyPrefix: "NEWF", productPrefix: "HONE", domainToken: "TO-TESTTOKEN" }), wallet, "hello@brandnew.example");
+  assert.equal(live.status, 200, JSON.stringify(live.json));
+  assert.equal(live.json.mode, "live");
+  assert.equal(live.json.verdict, "Green");
+  assert.equal(chain.state.batchCalls.length, 1);
+});
+
+test("v0.8.1: a Pending maker on a new domain is still refused Live with an empty allowlist", async () => {
+  const { relayer, chain } = makeRelayer({ approvedDomains: [] });
+  const { wallet, makerAddress } = await registerBoundMaker(relayer, {
+    name: "Sunrise Bee Farm", email: "pending@brandnew.example", domain: "brandnew.example", companyPrefix: "SUNR",
+  });
+  // Submit verification evidence, so the maker is Pending,
+  // level 1, with a profile domain on chain.
+  const evidenceHash = "0x" + "ab".repeat(32);
+  const submitted = await authed(relayer, "/submit-verification", {
+    email: "pending@brandnew.example",
+    evidenceHash,
+    legalName: "Sunrise Bee Farm Ltd",
+    businessReg: "RC123456",
+    gs1Prefix: "9506000",
+    domain: "brandnew.example",
+  }, wallet, "pending@brandnew.example");
+  assert.equal(submitted.status, 200, JSON.stringify(submitted.json));
+  assert.equal(chain.state.makers.get(makerAddress).level, 1);
+  const live = await authed(relayer, "/register-batch", batchBody("pending@brandnew.example"), wallet, "pending@brandnew.example");
+  assert.equal(live.status, 403);
+  assert.equal(live.json.error, "maker-not-verified");
+  assert.equal(chain.state.batchCalls.length, 0);
+});
+
+test("v0.8.1: a Verified maker whose on chain profile domain does not match is refused Live", async () => {
+  const { relayer, chain } = makeRelayer({ approvedDomains: [], checksOverrides: PASS_OVERRIDES });
+  const { wallet, makerAddress } = await setupLiveMaker(relayer, chain, {
+    name: "Sunrise Bee Farm", email: "hello@sunrisebee.example", domain: "sunrisebee.example",
+    companyPrefix: "SUNR", gs1Prefix: "9506000", businessReg: "12345678", country: "GB",
+  });
+  // Change the on chain maker profile domain after
+  // verification, as a maker verified outside the relayer
+  // could have, so the profile domain is other.example while
+  // the relayer maker and the email are sunrisebee.example.
+  // The mock chain stores the profile from submit-verification,
+  // so set it directly here, exactly as setLevel and
+  // resolveDispute are used as test helpers elsewhere.
+  chain.state.makers.get(makerAddress).profile = {
+    companyPrefix: "SUNR", domain: "other.example", gs1Prefix: "9506000", businessReg: "12345678",
+  };
+  const live = await authed(relayer, "/register-batch", batchBody("hello@sunrisebee.example", { domainToken: "TO-TESTTOKEN" }), wallet, "hello@sunrisebee.example");
+  assert.equal(live.status, 403);
+  assert.equal(live.json.error, "domain-mismatch");
+  assert.equal(chain.state.batchCalls.length, 0, "a mismatched domain must not register a batch");
+});
+
+test("v0.8.1: a failed automatic check does not auto approve a Verified maker", async () => {
+  const overrides = {
+    ...PASS_OVERRIDES,
+    registryLookup: async () => ({ company_number: "12345678", company_name: "Sunrise Bee Farm Ltd", company_status: "dissolved" }),
+  };
+  const { relayer, chain } = makeRelayer({ approvedDomains: [], checksOverrides: overrides });
+  const { wallet } = await setupLiveMaker(relayer, chain, {
+    name: "Sunrise Bee Farm", email: "dissolved2@sunrisebee.example", domain: "sunrisebee.example",
+    companyPrefix: "SUNR", gs1Prefix: "9506000", businessReg: "12345678", country: "GB",
+  });
+  const live = await authed(relayer, "/register-batch", batchBody("dissolved2@sunrisebee.example", { domainToken: "TO-TESTTOKEN" }), wallet, "dissolved2@sunrisebee.example");
+  assert.equal(live.status, 403);
+  assert.equal(live.json.error, "verification-check-failed");
+  assert.equal(chain.state.batchCalls.length, 0);
 });
