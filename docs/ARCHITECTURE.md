@@ -155,5 +155,5 @@ signatures on chain and holds the public scan count. Still to do:
 2. A full concealed code flow, with a code printed inside the pack and a first use record on a public ledger.
 3. A public scan log, so a scan count is global, not local to one browser.
 4. A free fallback identifier for producers without a GS1 prefix.
-5. A producer export in EPCIS 2.0 format, and a recall tool that deactivates a batch at once.
+5. A producer export in EPCIS 2.0 format, built in v0.8 in `core/epcis.js` (`node scripts/export-epcis.mjs`), and a recall tool that deactivates a batch at once.
 6. A neutral foundation and open governance, so no single company owns the network.
