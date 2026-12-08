@@ -91,10 +91,14 @@ body.print-concealed #concealedSection{display:block}
 <p class="small"><strong>Levels:</strong> 0 Unverified, test only, Amber in Live mode. 1 Pending, evidence submitted, waiting for review, Amber. 2 Verified, business plus GS1 plus domain checked, products can show Green. 3 Certified, Verified plus a lab attestation, Green with a Certified badge.</p>
 <label for="legalName">Company legal name</label>
 <input id="legalName" value="Sunrise Bee Farm Ltd">
+<label for="country">Country, 2 letter code, e.g. NG, GB, US, MA, FR, IN</label>
+<input id="country" value="NG" maxlength="2">
 <label for="businessReg">Business registration number</label>
 <input id="businessReg" value="">
 <label for="gs1Prefix">GS1 company prefix</label>
 <input id="gs1Prefix" value="">
+<label><input id="noGs1" type="checkbox" onchange="updateGs1Fields()"> I do not have a GS1 licence, use the free TrueOrigin ID instead</label>
+<p class="small" id="noGs1Note" style="display:none">Free TrueOrigin ID: your products use a fallback GTIN in the GS1 restricted circulation range, starting 02, derived from your company name, business number, and country. It is not a GS1 licence, and the scan says so plainly: Verified via TrueOrigin free ID, not GS1. You still need the same business registration and domain checks, and a human reviewer still checks them.</p>
 <label for="domain">Company domain, e.g. sunrisebee.example</label>
 <input id="domain" value="">
 <label for="email">Company email from that domain</label>
@@ -103,8 +107,13 @@ body.print-concealed #concealedSection{display:block}
 <input id="businessCertFile" type="file" accept=".pdf,.png,.jpg,.jpeg">
 <label for="gs1CertFile">GS1 certificate file, PDF or image</label>
 <input id="gs1CertFile" type="file" accept=".pdf,.png,.jpg,.jpeg">
+<label for="labId">Lab id, optional, for Certified. The lab must be in the TrueOrigin lab registry, see docs/REVIEW.md</label>
+<input id="labId" value="" placeholder="e.g. example-lab">
+<label for="labSignature">Lab attestation signature, optional. The lab signs the exact attestation message for your maker address, see docs/REVIEW.md</label>
+<input id="labSignature" value="" placeholder="0x...">
 <p class="small">Only hashes go on chain, never the files. The files are hashed in your browser, and the evidence pack JSON is built from the fields above plus the two file hashes. Keep the pack and the files, a reviewer may ask to see them.</p>
-<p><button type="button" onclick="submitVerification()">Build evidence pack and submit for verification</button> <button type="button" onclick="claimCompanyPrefix()" class="secondary">Claim my company prefix</button></p>
+<p><button type="button" onclick="runAutoChecks()">Run automatic checks first</button> <button type="button" onclick="submitVerification()">Build evidence pack and submit for verification</button> <button type="button" onclick="claimCompanyPrefix()" class="secondary">Claim my company prefix</button></p>
+<div id="autoCheckStatus"><p class="small">Automatic checks run in your browser before you submit. They check GS1, the country business registry, and domain control, worldwide. A check that cannot run is manual, never a pass, and a failed check falls back to Unverified with human review, never to a pass.</p></div>
 <div id="verifyStatus"><p class="small">Verification level is checked after you connect.</p></div>
 <div id="evidencePack"></div>
 </div>
@@ -370,20 +379,56 @@ async function sha256File(file) {
   var hash = await crypto.subtle.digest("SHA-256", buf);
   return Array.prototype.map.call(new Uint8Array(hash), function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
 }
-async function buildEvidencePack() {
+function verificationFields() {
   var legalName = document.getElementById("legalName").value.trim();
+  var country = document.getElementById("country").value.trim().toUpperCase();
   var businessReg = document.getElementById("businessReg").value.trim();
   var gs1Prefix = document.getElementById("gs1Prefix").value.trim();
+  var noGs1 = document.getElementById("noGs1").checked;
   var domain = document.getElementById("domain").value.trim();
   var email = document.getElementById("email").value.trim();
-  if (!legalName || !businessReg || !gs1Prefix || !domain || !email) { throw new Error("Fill in legal name, business registration, GS1 company prefix, domain, and company email first."); }
-  if (email.indexOf("@" + domain) < 0) { throw new Error("The company email must be from the company domain you entered."); }
+  var labId = document.getElementById("labId").value.trim();
+  var labSignature = document.getElementById("labSignature").value.trim();
+  return { legalName: legalName, country: country, businessReg: businessReg, gs1Prefix: gs1Prefix, noGs1: noGs1, domain: domain, email: email, labId: labId, labSignature: labSignature };
+}
+function updateGs1Fields() {
+  var noGs1 = document.getElementById("noGs1").checked;
+  document.getElementById("noGs1Note").style.display = noGs1 ? "block" : "none";
+  document.getElementById("gs1Prefix").disabled = noGs1;
+  document.getElementById("gs1CertFile").disabled = noGs1;
+  if (noGs1) {
+    var f = verificationFields();
+    var fallback = window.TrueOriginChecks && window.TrueOriginChecks.generateFallbackGtin
+      ? window.TrueOriginChecks.generateFallbackGtin({ companyName: f.legalName, businessNumber: f.businessReg, country: f.country })
+      : null;
+    var box = document.getElementById("autoCheckStatus");
+    if (fallback) {
+      box.innerHTML = '<p><strong>Free TrueOrigin ID.</strong> Your fallback GTIN is <span class="mono">' + escapeHtml(fallback) + '</span>. It is in the GS1 restricted circulation range, starting 02, and it is not a GS1 licence. Put this GTIN in the product form below, and run the automatic checks to confirm it matches your company.</p>';
+    }
+  }
+}
+async function buildEvidencePack() {
+  var f = verificationFields();
+  if (!f.legalName || !f.businessReg || !f.country || !f.domain || !f.email) { throw new Error("Fill in legal name, country, business registration, domain, and company email first."); }
+  if (!f.noGs1 && !f.gs1Prefix) { throw new Error("Fill in the GS1 company prefix, or tick the free TrueOrigin ID box if you do not have a GS1 licence."); }
+  if (f.email.indexOf("@" + f.domain) < 0) { throw new Error("The company email must be from the company domain you entered."); }
   var businessFile = document.getElementById("businessCertFile").files[0];
   var gs1File = document.getElementById("gs1CertFile").files[0];
-  if (!businessFile || !gs1File) { throw new Error("Attach both certificate files, business certificate and GS1 certificate, first."); }
+  if (!businessFile) { throw new Error("Attach your business certificate file first."); }
+  if (!f.noGs1 && !gs1File) { throw new Error("Attach your GS1 certificate file first, or tick the free TrueOrigin ID box."); }
   var businessHash = await sha256File(businessFile);
-  var gs1Hash = await sha256File(gs1File);
-  var pack = { legalName: legalName, businessReg: businessReg, gs1Prefix: gs1Prefix, domain: domain, email: email, businessCertificateSha256: businessHash, gs1CertificateSha256: gs1Hash, makerAddress: connectedAddress, submittedAt: new Date().toISOString() };
+  var gs1Hash = gs1File ? await sha256File(gs1File) : "";
+  var fallbackGtin = "";
+  if (f.noGs1) {
+    if (!window.TrueOriginChecks || !window.TrueOriginChecks.generateFallbackGtin) { throw new Error("The automatic check module did not load, so the free TrueOrigin ID cannot be generated in this browser. Reload the page and try again."); }
+    fallbackGtin = window.TrueOriginChecks.generateFallbackGtin({ companyName: f.legalName, businessNumber: f.businessReg, country: f.country });
+  }
+  // The evidence pack hash covers the same fields the automatic
+  // checks ran on, so a reviewer can recompute it and see exactly
+  // what was checked. A check that cannot run is manual, never a
+  // pass, and a failed check falls back to Unverified with human
+  // review, never to a pass.
+  var pack = { legalName: f.legalName, country: f.country, businessReg: f.businessReg, gs1Prefix: f.noGs1 ? "" : f.gs1Prefix, verificationPath: f.noGs1 ? "trueorigin-free-id" : "gs1", fallbackGtin: fallbackGtin, domain: f.domain, email: f.email, domainToken: window.trueoriginDomainToken || "", autoChecks: window.lastAutoChecks || null, labId: f.labId || "", labSignature: f.labSignature || "", businessCertificateSha256: businessHash, gs1CertificateSha256: gs1Hash, makerAddress: connectedAddress, submittedAt: new Date().toISOString() };
   var evidenceHash = ethers.keccak256(ethers.toUtf8Bytes(JSON.stringify(pack)));
   return { pack: pack, evidenceHash: evidenceHash, businessHash: businessHash, gs1Hash: gs1Hash };
 }
@@ -413,16 +458,22 @@ async function claimCompanyPrefix() {
   var box = document.getElementById("verifyStatus");
   if (!connectedContract || !connectedAddress) { box.innerHTML = '<p><strong>Connect your wallet first.</strong></p>'; return; }
   try {
+    var f = verificationFields();
     var companyPrefix = document.getElementById("companyPrefix").value.trim().toUpperCase();
-    var gs1Prefix = document.getElementById("gs1Prefix").value.trim();
-    var domain = document.getElementById("domain").value.trim();
-    var email = document.getElementById("email").value.trim();
     if (!/^[A-Z]{4}$/.test(companyPrefix)) { box.innerHTML = '<p><strong>Company prefix must be exactly 4 letters, A to Z.</strong></p>'; return; }
-    if (!gs1Prefix || !domain || !email) { box.innerHTML = '<p><strong>Fill in GS1 company prefix, domain, and company email first.</strong></p>'; return; }
-    var domainProofHash = ethers.keccak256(ethers.toUtf8Bytes(domain + "|" + email));
-    var gs1ProofHash = ethers.keccak256(ethers.toUtf8Bytes(gs1Prefix + "|" + (window.lastEvidenceGs1Hash || "")));
-    box.innerHTML = '<p>Claiming company prefix ' + escapeHtml(companyPrefix) + '. Confirm in your wallet…</p>';
-    var tx = await connectedContract.claimCompanyPrefix(companyPrefix, gs1Prefix, domainProofHash, gs1ProofHash);
+    if ((!f.gs1Prefix && !f.noGs1) || !f.domain || !f.email) { box.innerHTML = '<p><strong>Fill in GS1 company prefix, or tick the free TrueOrigin ID box, plus domain and company email first.</strong></p>'; return; }
+    // No GS1 licence: file the claim with the fallback GTIN as
+    // the proof identifier. It is in the GS1 02 restricted
+    // circulation range, derived from the maker identity, and it
+    // is not a GS1 licence. The owner checks the fallback
+    // derivation, not a GS1 licence, when approving the claim.
+    var proofIdentifier = f.noGs1
+      ? window.TrueOriginChecks.generateFallbackGtin({ companyName: f.legalName, businessNumber: f.businessReg, country: f.country })
+      : f.gs1Prefix;
+    var domainProofHash = ethers.keccak256(ethers.toUtf8Bytes(f.domain + "|" + f.email));
+    var gs1ProofHash = ethers.keccak256(ethers.toUtf8Bytes(proofIdentifier + "|" + (window.lastEvidenceGs1Hash || "")));
+    box.innerHTML = '<p>Claiming company prefix ' + escapeHtml(companyPrefix) + (f.noGs1 ? ' with the free TrueOrigin ID, fallback GTIN ' + escapeHtml(proofIdentifier) + ', not a GS1 licence' : '') + '. Confirm in your wallet…</p>';
+    var tx = await connectedContract.claimCompanyPrefix(companyPrefix, proofIdentifier, domainProofHash, gs1ProofHash);
     await tx.wait();
     box.innerHTML = '<p><strong>Company prefix ' + escapeHtml(companyPrefix) + ' claimed.</strong><br>Transaction: <a class="mono" href="' + CHAIN.explorer + '/tx/' + tx.hash + '">' + escapeHtml(tx.hash) + '</a><br><span class="small">If another maker already owns this prefix, this transaction fails and you must file a dispute with claimPrefix instead.</span></p>';
     await refreshVerification();
@@ -713,7 +764,7 @@ async function createRelayerMaker() {
   if (!email || email.indexOf("@") < 0) { box.innerHTML = '<p><strong>Enter your company email first.</strong></p>'; return; }
   box.innerHTML = '<p>Creating your relayer maker account. The relayer creates a maker wallet for you and registers it on chain…</p>';
   try {
-    var res = await TrueOriginVerify.relayerRegisterMaker({ name: name, email: email, domain: domain, companyPrefix: companyPrefix, gs1Prefix: gs1Prefix, businessReg: businessReg });
+    var res = await TrueOriginVerify.relayerRegisterMaker({ name: name, email: email, domain: domain, companyPrefix: companyPrefix, gs1Prefix: gs1Prefix, businessReg: businessReg, country: document.getElementById("country").value.trim().toUpperCase() });
     if (!res.ok) { box.innerHTML = '<p><strong>Relayer maker account failed.</strong> ' + escapeHtml(relayerErrorText(res)) + '</p>'; return; }
     window.lastRelayerMakerAddress = res.makerAddress;
     box.innerHTML = '<p><strong>Relayer maker account ' + (res.alreadyRegistered ? 'already exists' : 'created') + '.</strong><br>Maker address: <span class="mono">' + escapeHtml(res.makerAddress) + '</span><br>Transaction: <a class="mono" href="' + escapeHtml(res.explorerUrl) + '">' + escapeHtml(res.txHash) + '</a><br><span class="small">' + escapeHtml(res.note || "") + '</span></p>';
@@ -722,19 +773,23 @@ async function createRelayerMaker() {
   }
 }
 async function buildRelayerEvidencePack() {
-  var legalName = document.getElementById("legalName").value.trim();
-  var businessReg = document.getElementById("businessReg").value.trim();
-  var gs1Prefix = document.getElementById("gs1Prefix").value.trim();
-  var domain = document.getElementById("domain").value.trim();
+  var f = verificationFields();
   var email = document.getElementById("relayerEmail").value.trim();
-  if (!legalName || !businessReg || !gs1Prefix || !domain || !email) { throw new Error("Fill in legal name, business registration, GS1 company prefix, domain, and your company email first."); }
-  if (email.indexOf("@" + domain) < 0) { throw new Error("The company email must be from the company domain you entered."); }
+  if (!f.legalName || !f.businessReg || !f.country || !f.domain || !email) { throw new Error("Fill in legal name, country, business registration, domain, and your company email first."); }
+  if (!f.noGs1 && !f.gs1Prefix) { throw new Error("Fill in the GS1 company prefix, or tick the free TrueOrigin ID box if you do not have a GS1 licence."); }
+  if (email.indexOf("@" + f.domain) < 0) { throw new Error("The company email must be from the company domain you entered."); }
   var businessFile = document.getElementById("businessCertFile").files[0];
   var gs1File = document.getElementById("gs1CertFile").files[0];
-  if (!businessFile || !gs1File) { throw new Error("Attach both certificate files, business certificate and GS1 certificate, first."); }
+  if (!businessFile) { throw new Error("Attach your business certificate file first."); }
+  if (!f.noGs1 && !gs1File) { throw new Error("Attach your GS1 certificate file first, or tick the free TrueOrigin ID box."); }
   var businessHash = await sha256File(businessFile);
-  var gs1Hash = await sha256File(gs1File);
-  var pack = { legalName: legalName, businessReg: businessReg, gs1Prefix: gs1Prefix, domain: domain, email: email, businessCertificateSha256: businessHash, gs1CertificateSha256: gs1Hash, makerAddress: window.lastRelayerMakerAddress || "", submittedAt: new Date().toISOString() };
+  var gs1Hash = gs1File ? await sha256File(gs1File) : "";
+  var fallbackGtin = "";
+  if (f.noGs1) {
+    if (!window.TrueOriginChecks || !window.TrueOriginChecks.generateFallbackGtin) { throw new Error("The automatic check module did not load, so the free TrueOrigin ID cannot be generated in this browser. Reload the page and try again."); }
+    fallbackGtin = window.TrueOriginChecks.generateFallbackGtin({ companyName: f.legalName, businessNumber: f.businessReg, country: f.country });
+  }
+  var pack = { legalName: f.legalName, country: f.country, businessReg: f.businessReg, gs1Prefix: f.noGs1 ? "" : f.gs1Prefix, verificationPath: f.noGs1 ? "trueorigin-free-id" : "gs1", fallbackGtin: fallbackGtin, domain: f.domain, email: email, domainToken: window.trueoriginDomainToken || "", autoChecks: window.lastAutoChecks || null, labId: f.labId || "", labSignature: f.labSignature || "", businessCertificateSha256: businessHash, gs1CertificateSha256: gs1Hash, makerAddress: window.lastRelayerMakerAddress || "", submittedAt: new Date().toISOString() };
   var evidenceHash = ethers.keccak256(ethers.toUtf8Bytes(JSON.stringify(pack)));
   return { pack: pack, evidenceHash: evidenceHash, businessHash: businessHash, gs1Hash: gs1Hash };
 }
@@ -900,6 +955,87 @@ function addSeller() {
   if (!res.ok) { box.innerHTML = '<p><strong>' + escapeHtml(res.error) + '</strong></p>'; return; }
   box.innerHTML = '<p><strong>Authorised seller added.</strong> ' + escapeHtml(name) + ', ' + escapeHtml(place) + '. Shoppers scanning from that place will see the shop is on your list.</p>';
 }
+</script>
+<!-- v0.8-verify automatic checks. The checks module is plain
+     JavaScript with no dependencies, so it loads as an ES module
+     in the browser. If the module fails to load, for example on a
+     host that serves .mjs with the wrong type, the page falls back
+     to manual only: every check is manual, a human reviews, and
+     nothing is ever passed automatically. -->
+<script type="module">
+import * as Checks from "./verification/checks.mjs";
+window.TrueOriginChecks = Checks;
+try {
+  var savedToken = null;
+  try { savedToken = window.localStorage.getItem("trueorigin-domain-token"); } catch (e) { savedToken = null; }
+  if (!savedToken) {
+    var bytes = new Uint8Array(12);
+    window.crypto.getRandomValues(bytes);
+    savedToken = "TO-" + Array.prototype.map.call(bytes, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("").toUpperCase();
+    try { window.localStorage.setItem("trueorigin-domain-token", savedToken); } catch (e) {}
+  }
+  window.trueoriginDomainToken = savedToken;
+} catch (e) {
+  window.trueoriginDomainToken = "";
+}
+window.runAutoChecks = async function () {
+  var box = document.getElementById("autoCheckStatus");
+  var f = verificationFields();
+  if (!f.legalName || !f.country || !f.businessReg || !f.domain || !f.email) {
+    box.innerHTML = '<p><strong>Fill in legal name, country, business registration, domain, and company email first.</strong></p>';
+    return;
+  }
+  if (f.email.indexOf("@" + f.domain) < 0) {
+    box.innerHTML = '<p><strong>The company email must be from the company domain you entered.</strong></p>';
+    return;
+  }
+  box.innerHTML = '<p>Running automatic checks in your browser…</p>';
+  try {
+    var gtin = document.getElementById("gtin").value.trim();
+    var input = {
+      makerAddress: connectedAddress || null,
+      companyName: f.legalName,
+      country: f.country,
+      businessNumber: f.businessReg,
+      domain: f.domain,
+      email: f.email,
+      domainToken: window.trueoriginDomainToken || "",
+      brand: f.legalName,
+      labAttestation: false,
+    };
+    var result;
+    if (f.noGs1) {
+      input.gtin = Checks.generateFallbackGtin({ companyName: f.legalName, businessNumber: f.businessReg, country: f.country });
+      result = await Checks.runFallbackChecks(input, { dnsFetch: window.fetch.bind(window) });
+      document.getElementById("gtin").value = input.gtin;
+    } else {
+      if (!f.gs1Prefix) {
+        box.innerHTML = '<p><strong>Fill in the GS1 company prefix, or tick the free TrueOrigin ID box.</strong></p>';
+        return;
+      }
+      input.gtin = gtin;
+      input.gs1CompanyPrefix = f.gs1Prefix;
+      result = await Checks.runAllChecks(input, { dnsFetch: window.fetch.bind(window) });
+    }
+    window.lastAutoChecks = result;
+    var html = '<p><strong>Automatic checks: ' + escapeHtml(result.recommendation) + '</strong> (' + escapeHtml(result.verificationPath === "trueorigin-free-id" ? "TrueOrigin free ID, not GS1" : "GS1 path") + ')<br>';
+    result.checks.forEach(function (c) {
+      html += '<span class="mono">' + escapeHtml(c.check) + ': ' + escapeHtml(c.result.toUpperCase()) + '</span> ' + escapeHtml(c.reason) + ' <a href="' + escapeHtml(c.source) + '" target="_blank" rel="noopener">source</a><br>';
+    });
+    html += 'To prove domain control, publish this DNS TXT record at <span class="mono">_trueorigin-verify.' + escapeHtml(f.domain) + '</span>: <span class="mono">trueorigin-verify=' + escapeHtml(window.trueoriginDomainToken || "") + '</span><br>';
+    if (result.recommendation === "Unverified") {
+      html += '<strong>A check failed. Do not submit yet.</strong> Fix the failed check above, or send the evidence to a human reviewer with the failure noted. A failed check falls back to Unverified with human review, never to a pass.';
+    } else if (result.humanReviewRequired) {
+      html += 'Some checks need a human. Submit your evidence pack below and a reviewer will check the manual items. Nothing here was passed automatically that could not be checked.';
+    } else {
+      html += 'All automatic checks passed. Submit your evidence pack below and a reviewer will confirm it before the owner marks you Verified.';
+    }
+    html += '</p>';
+    box.innerHTML = html;
+  } catch (e) {
+    box.innerHTML = '<p><strong>Automatic checks could not run in this browser.</strong> ' + escapeHtml(e && e.message ? e.message : "Unknown error") + ' Every check is manual, a human reviewer will check your evidence instead. Nothing was passed automatically.</p>';
+  }
+};
 </script>
 </body>
 </html>
