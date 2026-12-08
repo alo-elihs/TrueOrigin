@@ -44,22 +44,91 @@ when the status is "active" and the registered name matches the
 claimed company name. A dissolved company, or a number that belongs
 to a different company, is a fail.
 
-Nigeria: CAC public search.
-Free, no account, no public API. It is a web form with a CAPTCHA.
-https://search.cac.gov.ng/home
+Nigeria: CAC public search, plus OpenCorporates.
+CAC is free, no account, no public API. It is a web form with a
+CAPTCHA, at the current iCRP portal
+https://icrp.cac.gov.ng/public-search/
 What it returns: registered name, RC or BN number, entity type,
 registration date, status. A human runs it and checks the name, the
-RC number, and the Active status against the certificate. In code
-this is always "manual" unless a fixture lookup is injected, because
-there is no API to call.
+RC number, and the Active status against the certificate. CAC terms
+prohibit automated scraping, so this module never scrapes it.
+What is automatic now: OpenCorporates, when a free token is set,
+searches its open data for the company in jurisdiction "ng".
+Coverage is partial and lags the official register, so a company
+not found there is "manual", never a fail, and the CAC public
+search is still the final check. Without a token, Nigeria is
+"manual" unless a fixture lookup is injected.
 
-United States: no single API. Each state Secretary of State keeps
-its own register. A human checks the register for the state of
-incorporation. Always "manual" here.
+United States: SEC EDGAR for public companies, OpenCorporates
+for private companies, state register as the final check.
+SEC EDGAR is free, no key, at
+https://data.sec.gov/submissions/CIK{10-digit CIK}.json
+It needs only a descriptive User-Agent header with a contact,
+and allows 10 requests a second. A company is found by its
+10 digit CIK, or by its stock ticker through the SEC ticker
+file at https://www.sec.gov/files/company_tickers.json
+What it returns: the filing company name, tickers, entity type,
+and filing history. It only covers US public companies. A
+private company is not in EDGAR at all, so not being found
+there is "manual", never a fail. Private companies are checked
+against OpenCorporates when a free token is set, otherwise a
+human checks the register for the state of incorporation.
+Supply the US state of incorporation, 2 letters, to narrow
+the check. California has its own free API, but it needs a
+free account and API key, which is not wired yet.
 
-Every other country: "manual" with the same rule. A human checks
-the national register and matches the name and number to the
-certificate. No free public API is wired for it in this module.
+European Union: VIES, when a VAT number is supplied.
+Free, no key, no registration, at
+https://ec.europa.eu/taxation_customs/vies/rest-api/ms/{country}/vat/{number}
+What it returns: whether the VAT number is valid, and the
+registered trader name and address, from the national VAT
+database. It covers the 27 EU member states plus Northern
+Ireland, code XI. The UK left VIES in 2021. It proves VAT
+registration, not incorporation, and the check reason says
+so plainly. Some member states withhold the name, and some
+return MS_UNAVAILABLE when their register is down. Both are
+"manual", never a pass. Without a VAT number, OpenCorporates
+when a free token is set, otherwise a human checks the
+national register.
+
+Brazil: BrasilAPI, free, no key.
+https://brasilapi.com.br/api/cnpj/v1/{cnpj}
+Lookup by 14 digit CNPJ only, from the Receita Federal monthly
+open data. What it returns: the legal name, razao_social, and
+the registration status, ATIVA when the company is active.
+Data is monthly, not real time, so a company registered in the
+last few weeks may not appear yet, and that is "manual", never
+a fail. A record that exists but is not ATIVA, or belongs to
+a different name, is a fail.
+
+Any country, with an LEI: GLEIF, free, no key.
+https://api.gleif.org/api/v1/lei-records/{lei}
+About 3.5 million records, 60 requests a minute. What it
+returns: the legal name, the legal jurisdiction, and the
+ACTIVE status of the entity behind that 20 character LEI, and
+the local registration authority and number. Most small
+producers have no LEI, so a missing LEI is "manual", never a
+fail. A supplied LEI that does not exist is a fail.
+
+Any country, with an OpenCorporates token: OpenCorporates.
+Free open data tier, 200 requests a month, needs a free token
+from https://opencorporates.com/api_accounts/new, sent as
+api_token. Keyless calls return 401. The token lives only as
+a server secret, never in the browser or in GitHub. Without
+it this path is "manual", never a pass. Coverage is partial
+and lags the official register, so a company not found here
+is "manual", never a fail. A record found under the exact
+number with a different name is a fail.
+
+Every other country without a token or an LEI: "manual" with
+the same rule. A human checks the national register and
+matches the name and number to the certificate. No free
+public API is wired for it in this module.
+
+Country by country, `registryCheckForCountry(country)` in
+`verification/checks.mjs` returns the automatic or manual
+status, the source, and the note for each country, so the
+site can tell the truth about each one.
 
 ### 3. Domain control
 
