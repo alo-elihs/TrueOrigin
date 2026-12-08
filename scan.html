@@ -23,6 +23,7 @@ button{background:#0f3d2e;color:#fff;border:0;padding:13px 20px;border-radius:10
 table{width:100%;border-collapse:collapse;font-size:15px}
 td,th{text-align:left;padding:8px 4px;border-bottom:1px solid #e2ddd0;vertical-align:top}
 a{color:#0f3d2e}
+.mono{word-break:break-all;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
 </style>
 </head>
 <body>
@@ -41,20 +42,21 @@ a{color:#0f3d2e}
 <input id="placeInput" placeholder="Paris, France">
 <button type="button" onclick="doCheck()">Check this code</button>
 <button type="button" onclick="useDemo()" style="background:#fff;color:#0f3d2e;border:2px solid #0f3d2e;margin-left:8px">Try a demo serial</button>
-<p class="small">Demo serials: HON2026A001, HON2026A002, HON2026A003, OLV2026B001, OLV2026B002. No app, no account, no token, no wallet.</p>
+<p class="small">Demo serials: HON2026A001 and OLV2026B001 are registered on Polygon Amoy and checked on chain. HON2026A002, HON2026A003 and OLV2026B002 are demo only, not on chain. No app, no account, no token, no wallet.</p>
 </div>
 
 <div id="result"></div>
 
 <div class="card" id="howCard">
 <h2 style="margin-top:0">What the colours mean</h2>
-<p><strong>Green</strong> means first use and signatures check out.</p>
+<p><strong>Green</strong> means first use and signatures check out. On chain, Green means the record exists on Polygon Amoy, the hash matches, and the signature checks out.</p>
 <p><strong>Amber</strong> means the code has been scanned before. The earlier time and place are shown, so you can judge.</p>
 <p><strong>Red</strong> means the concealed code was already used, the serial was deactivated, the signatures do not match, or the serial was not found.</p>
-<p class="small">A public QR alone is not proof. The verdict comes from the unique serial, the signatures, the concealed single use code, and the public scan log together.</p>
+<p class="small">The scan page reads the live ProductRegistry contract on Polygon Amoy first, using free view calls. If the serial is not on chain, or the chain cannot be reached, the page falls back to the local demo data and says so plainly. A public QR alone is not proof. The verdict comes from the unique serial, the signatures, the concealed single use code, and the public scan log together.</p>
 <p><a href="index.html">Back to home</a> | <a href="producer.html">Producer tool</a></p>
 </div>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js"></script>
 <script src="core/identity.js"></script>
 <script src="core/ledger.js"></script>
 <script src="verify.js"></script>
@@ -75,7 +77,7 @@ function useDemo() {
   document.getElementById("codeInput").value = "HON2026A002";
   checkCode("HON2026A002", document.getElementById("placeInput").value.trim());
 }
-function checkCode(input, place) {
+async function checkCode(input, place) {
   var parsed = TrueOriginIdentity.parseDigitalLink(input);
   var box = document.getElementById("result");
   if (!parsed.valid || !parsed.serial) {
@@ -83,24 +85,95 @@ function checkCode(input, place) {
     return;
   }
   var serial = parsed.serial.toUpperCase();
-  var verdict = TrueOriginVerify.verdictFor(serial, place);
-  TrueOriginVerify.recordScan(serial, place);
+  box.innerHTML = '<div class="card"><p><strong>Checking Polygon Amoy…</strong></p><p class="small">Reading the live contract first. If the chain cannot be reached, the demo data is shown instead, and the page will say so.</p></div>';
+  var verdict;
+  try {
+    verdict = await TrueOriginVerify.verdictOnChain(serial, parsed.gtin, place);
+  } catch (e) {
+    verdict = TrueOriginVerify.verdictFor(serial, place);
+    verdict.source = "demo";
+    verdict.chainAvailable = false;
+    verdict.chainError = "The chain check failed (" + (e && e.message ? e.message : "unknown error") + "). Showing demo data only.";
+    verdict.chainNotice = verdict.chainError;
+    verdict.chain = null;
+    verdict.checksum = null;
+    verdict.gtin = parsed.gtin;
+    verdict.serial = serial;
+  }
+  /* Record the scan only for demo verdicts. On chain scans are not
+     recorded by this page, so a second check of an on chain serial
+     must still show the on chain verdict, not a local Amber. */
+  if (verdict.source === "demo") {
+    TrueOriginVerify.recordScan(serial, place);
+  }
+  renderVerdict(verdict, serial, place);
+  box.scrollIntoView();
+}
+function renderVerdict(verdict, serial, place) {
   var cls = verdict.level === "green" ? "verdictGreen" : verdict.level === "amber" ? "verdictAmber" : "verdictRed";
   var html = '<div class="verdict ' + cls + '"><h2>' + escapeHtml(verdict.title) + '</h2><p>' + escapeHtml(verdict.detail) + '</p></div>';
+
+  if (verdict.source === "chain" && verdict.chain) {
+    html += '<div class="card"><p><strong>Source: On chain, Polygon Amoy.</strong> This verdict comes from the live ProductRegistry contract, not from demo data. <a href="' + escapeHtml(verdict.chain.explorerUrl) + '">View the contract on Amoy Explorer</a>.</p></div>';
+  } else if (verdict.source === "checksum") {
+    html += '<div class="card"><p><strong>Source: Checksum check.</strong> The serial failed its own checksum, so it was not looked up on the chain.</p></div>';
+  } else {
+    html += '<div class="card"><p><strong>Source: Demo, not on chain.</strong> ' + escapeHtml(verdict.chainNotice || "Showing demo data only.") + '</p></div>';
+  }
+
+  if (verdict.source === "chain" && verdict.chain) {
+    var c = verdict.chain;
+    var expiryDate = c.expiry ? new Date(c.expiry * 1000).toISOString().slice(0, 10) : "Unknown";
+    var registeredDate = c.registeredAt ? new Date(c.registeredAt * 1000).toISOString().slice(0, 10) : "Unknown";
+    html += '<div class="card"><h2 style="margin-top:0">On chain record</h2><table>'
+      + '<tr><th>Contract</th><td><a class="mono" href="' + escapeHtml(c.explorerUrl) + '">' + escapeHtml(c.address) + '</a></td></tr>'
+      + '<tr><th>Product hash</th><td class="mono">' + escapeHtml(c.productHash) + '</td></tr>'
+      + '<tr><th>Serial hash</th><td class="mono">' + escapeHtml(c.serialHash) + '</td></tr>'
+      + '<tr><th>Maker</th><td class="mono">' + escapeHtml(c.maker) + '</td></tr>'
+      + '<tr><th>Signer</th><td class="mono">' + escapeHtml(c.signer) + '</td></tr>'
+      + '<tr><th>Batch</th><td>' + escapeHtml(c.batch) + '</td></tr>'
+      + '<tr><th>Expiry</th><td>' + escapeHtml(expiryDate) + '</td></tr>'
+      + '<tr><th>Registered</th><td>' + escapeHtml(registeredDate) + '</td></tr>'
+      + '<tr><th>Scan count on chain</th><td><strong>' + c.scanCount + '</strong></td></tr>'
+      + '<tr><th>Hash matches</th><td>' + (c.hashChecked ? (c.hashMatches ? "Yes" : "No") : "Not checked, off chain record not in the demo data") + '</td></tr>'
+      + '<tr><th>Signature ok</th><td>' + (c.signatureOk ? "Yes" : "No") + '</td></tr>'
+      + '<tr><th>Concealed used</th><td>' + (c.concealedUsed ? "Yes" : "No") + '</td></tr>'
+      + '<tr><th>Deactivated</th><td>' + (c.deactivated ? "Yes" + (c.deactivatedReason ? ", " + escapeHtml(c.deactivatedReason) : "") : "No") + '</td></tr>'
+      + '</table><p class="small">Reads are free view calls. No wallet was used, and no gas was paid. Your scan was not recorded on chain by this page.</p></div>';
+  }
+
+  if (verdict.checksum && verdict.checksum.format === "wallet") {
+    html += '<p class="small">Serial format: wallet style. Company ' + escapeHtml(verdict.checksum.company) + ', product ' + escapeHtml(verdict.checksum.product) + '. Checksum: ' + (verdict.checksum.checksumValid ? "matches." : "does not match.") + '</p>';
+  }
+
   if (verdict.product) {
     var p = verdict.product;
-    html += '<div class="card"><h2 style="margin-top:0">What is this</h2><p><strong>' + escapeHtml(p.name) + '</strong><br>Maker: ' + escapeHtml(p.maker) + ', ' + escapeHtml(p.makerLocation) + '<br>Batch: ' + escapeHtml(p.batch) + '<br>Produced: ' + escapeHtml(p.produced) + '<br>Expiry: ' + escapeHtml(p.expiry) + '<br>GTIN: ' + escapeHtml(p.gtin) + '<br>Serial: ' + escapeHtml(serial) + '<br>Link: ' + escapeHtml(TrueOriginIdentity.formatDigitalLink(p.gtin, serial)) + '</p><p><strong>Lab result:</strong> ' + escapeHtml(p.labResult) + '</p><p><strong>Certificates:</strong><br>' + p.certificates.map(function(c){ return escapeHtml(c); }).join("<br>") + '</p><p><strong>Signatures:</strong> ' + (verdict.signatureOk ? "Check out in the demo records." : "Do not match.") + '</p></div>';
-    html += '<div class="card"><h2 style="margin-top:0">Where did it come from</h2><table><tr><th>When</th><th>What</th><th>Where</th></tr>' + p.events.map(function(e){ return "<tr><td>" + escapeHtml(e.when) + "</td><td>" + escapeHtml(e.what) + "<br><span class=\\"small\\">" + escapeHtml(e.how) + "</span></td><td>" + escapeHtml(e.where) + "</td></tr>"; }).join("") + '</table></div>';
+    html += '<div class="card"><h2 style="margin-top:0">What is this</h2><p><strong>' + escapeHtml(p.name) + '</strong><br>Maker: ' + escapeHtml(p.maker) + ', ' + escapeHtml(p.makerLocation) + '<br>Batch: ' + escapeHtml(p.batch) + '<br>Produced: ' + escapeHtml(p.produced || "Not in the demo data") + '<br>Expiry: ' + escapeHtml(p.expiry) + '<br>GTIN: ' + escapeHtml(p.gtin) + '<br>Serial: ' + escapeHtml(serial) + '<br>Link: ' + escapeHtml(TrueOriginIdentity.formatDigitalLink(p.gtin, serial)) + '</p><p><strong>Lab result:</strong> ' + escapeHtml(p.labResult || "Not in the demo data.") + '</p><p><strong>Certificates:</strong><br>' + (p.certificates && p.certificates.length ? p.certificates.map(function(cert){ return escapeHtml(cert); }).join("<br>") : "Not in the demo data.") + '</p><p><strong>Signatures:</strong> ' + (verdict.signatureOk ? "Check out." : "Do not match.") + '</p></div>';
+    var chainEvents = (verdict.source === "chain" && verdict.chain && verdict.chain.events) ? verdict.chain.events : [];
+    if (chainEvents.length) {
+      html += '<div class="card"><h2 style="margin-top:0">Where did it come from</h2><table><tr><th>When</th><th>What</th><th>Where</th></tr>' + chainEvents.map(function(e){ return "<tr><td>" + escapeHtml(e.whenText) + "</td><td>" + escapeHtml(e.what) + "<br><span class=\"small\">" + escapeHtml(e.how) + "</span></td><td>" + escapeHtml(e.location) + "</td></tr>"; }).join("") + '</table><p class="small">Journey events stored on chain.</p></div>';
+    } else if (p.events && p.events.length) {
+      html += '<div class="card"><h2 style="margin-top:0">Where did it come from</h2><table><tr><th>When</th><th>What</th><th>Where</th></tr>' + p.events.map(function(e){ return "<tr><td>" + escapeHtml(e.when) + "</td><td>" + escapeHtml(e.what) + "<br><span class=\"small\">" + escapeHtml(e.how) + "</span></td><td>" + escapeHtml(e.where) + "</td></tr>"; }).join("") + '</table>' + (verdict.source === "chain" ? '<p class="small">Journey from the off chain demo record. No journey events were stored on chain for this unit.</p>' : '') + '</div>';
+    }
   }
+
   html += '<div class="card"><h2 style="margin-top:0">Has this code been used before</h2>';
-  if (verdict.scans && verdict.scans.length) {
+  if (verdict.source === "chain" && verdict.chain) {
+    var localScans = [];
+    try {
+      var ledger = TrueOriginLedger.load();
+      localScans = ledger.scans[serial] || [];
+    } catch (e) {
+      localScans = [];
+    }
+    html += '<p>On chain scan count: <strong>' + verdict.chain.scanCount + '</strong></p><p>Scans in this browser: <strong>' + localScans.length + '</strong> (local only, not on chain).</p><p class="small">This page does not record scans on chain. On chain scans are recorded by a relayer, not yet live.</p>';
+  } else if (verdict.scans && verdict.scans.length) {
     html += '<p>Scan count in the demo records: <strong>' + verdict.scans.length + '</strong></p><table><tr><th>When</th><th>Place</th><th>Type</th></tr>' + verdict.scans.map(function(s){ return "<tr><td>" + escapeHtml(s.at) + "</td><td>" + escapeHtml(s.place) + "</td><td>" + escapeHtml(s.kind) + "</td></tr>"; }).join("") + '</table><p class="small">Your scan just now was added to the local scan log in this browser, so a second check of the same serial will show Amber.</p>';
   } else {
     html += '<p><strong>No earlier scans in the demo records.</strong></p><p class="small">Your scan just now was added to the local scan log in this browser, so a second check of the same serial will show Amber.</p>';
   }
   html += '</div>';
-  box.innerHTML = html;
-  box.scrollIntoView();
+  document.getElementById("result").innerHTML = html;
 }
 var initial = getParam("code");
 if (initial) {
