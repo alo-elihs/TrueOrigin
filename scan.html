@@ -30,21 +30,28 @@ a{color:#0f3d2e}
 <header>
 <main style="padding:0">
 <p style="margin:0"><a href="index.html">TRUEORIGIN</a></p>
-<h1 style="margin:6px 0 0;font-size:26px">Check a product</h1>
-<p style="margin:4px 0 0;opacity:.92">Paste a GS1 Digital Link or a serial. One screen, three answers.</p>
+<h1 style="margin:6px 0 0;font-size:26px" data-i18n="scanTitle">Check a product</h1>
+<p style="margin:4px 0 0;opacity:.92" data-i18n="scanSubtitle">Point your phone at the QR, get an answer in seconds. No app, no account, no wallet, no sign in. Step 1 is the public QR, before you buy. Step 2 is the concealed code, after you open.</p>
 </main>
 </header>
 <main>
+<div style="text-align:right"><label for="languageSelect"><span data-i18n="languageLabel">Language</span></label> <select id="languageSelect" style="width:auto;padding:8px" onchange="changeLanguage(this.value)"></select></div>
+<div id="offlineBanner" style="display:none"><div class="verdict verdictRed"><h2>You are offline</h2><p>This check needs the internet to reach the Polygon Amoy chain, so it cannot be checked right now. Try again when you are back online.</p></div></div>
 <div class="card">
-<label for="codeInput"><strong>Code to check</strong></label>
+<h2 style="margin-top:0">Scan with your camera</h2>
+<p>One tap, point your phone at the QR code, get a verdict in seconds. No app to install, no account, no wallet, no sign in. Camera scanning works on iPhone Safari too: this page ships its own QR decoder, so it does not need the built in detector Safari lacks. If the camera still will not start, type or paste the code in the box below instead.</p>
+<p><button type="button" onclick="startCamera()" data-i18n="cameraButton">Open my camera and scan</button> <button type="button" onclick="stopCamera()" style="background:#fff;color:#0f3d2e;border:2px solid #0f3d2e" data-i18n="stopCamera">Stop camera</button></p>
+<video id="cameraVideo" playsinline muted style="display:none;width:100%;max-height:320px;border-radius:10px;background:#000"></video>
+<div id="cameraStatus"><p class="small">Your camera stays on this device. Nothing is uploaded. If your browser does not support camera scanning, use the manual box below instead.</p></div>
+<label for="codeInput"><strong data-i18n="typeCode">Or type or paste a code</strong></label>
 <input id="codeInput" placeholder="HON2026A001 or https://id.gs1.org/01/09506000134352/21/HON2026A001">
-<label for="placeInput" style="display:block;margin-top:12px"><strong>Your approximate place, optional</strong></label>
+<label for="placeInput" style="display:block;margin-top:12px"><strong data-i18n="placeLabel">Your approximate place, optional</strong></label>
 <input id="placeInput" placeholder="Paris, France">
 <div style="margin-top:12px"><strong>Mode</strong><br>
-<label style="font-weight:400"><input type="radio" name="scanMode" value="live" checked style="width:auto"> Live, check the Polygon Amoy contract</label><br>
-<label style="font-weight:400"><input type="radio" name="scanMode" value="test" style="width:auto"> Test mode, demo data only</label></div>
-<button type="button" onclick="doCheck()">Check this code</button>
-<button type="button" onclick="useDemo()" style="background:#fff;color:#0f3d2e;border:2px solid #0f3d2e;margin-left:8px">Try a demo serial</button>
+<label style="font-weight:400"><input type="radio" name="scanMode" value="live" checked style="width:auto"> <span data-i18n="modeLive">Live, check the Polygon Amoy contract</span></label><br>
+<label style="font-weight:400"><input type="radio" name="scanMode" value="test" style="width:auto"> <span data-i18n="modeTest">Test mode, demo data only</span></label></div>
+<button type="button" onclick="doCheck()" data-i18n="checkButton">Check this code</button>
+<button type="button" onclick="useDemo()" style="background:#fff;color:#0f3d2e;border:2px solid #0f3d2e;margin-left:8px" data-i18n="demoButton">Try a demo serial</button>
 <p class="small">Live is the default. A live scan queries the Polygon Amoy contract first. An unknown serial shows Not registered on TrueOrigin, Red. Test mode is demo data only, clearly marked, for trying the page without the chain. Demo serials: HON2026A001 and OLV2026B001 were registered on the v0.2 contract, not on the v0.4 contract, so they show Not registered in Live mode. Use a v0.4 live serial to see a live Green, for example a serial from the producer tool. No app, no account, no token, no wallet to scan.</p>
 </div>
 
@@ -65,21 +72,50 @@ a{color:#0f3d2e}
 </div>
 
 <div class="card" id="howCard">
-<h2 style="margin-top:0">What the colours mean</h2>
-<p><strong>Green</strong> means first use and signatures check out. On chain, Green means the record exists on Polygon Amoy, the hash matches, and the signature checks out.</p>
-<p><strong>Amber</strong> means the code has been scanned before. The earlier time and place are shown, so you can judge.</p>
-<p><strong>Red</strong> means the concealed code was already used, the serial was deactivated, the signatures do not match, or the serial was not found.</p>
+<h2 style="margin-top:0" data-i18n="coloursTitle">What the colours mean</h2>
+<p><strong>Green</strong> means first use and signatures check out. On chain, Green means the record exists on Polygon Amoy, the hash matches the off chain record, the signature checks out, and the product has not expired. A Green is only given when the off chain record was actually checked.</p>
+<p><strong>Amber</strong> means the code has been scanned before, the maker is not verified yet, the product expires soon, or the off chain record was not available to check. The earlier time and place are shown, so you can judge.</p>
+<p><strong>Red</strong> means the concealed code was already used, the serial was deactivated, the signatures do not match, the serial was not found, or the product has expired.</p>
 <h2 style="margin-top:0">Who made this, and are they verified</h2>
 <p>A full Green is only for a Verified or Certified maker. An Unverified maker gets Amber, never Green, even if the chain record itself checks out. A Pending maker gets Amber too. The levels are: 0 Unverified, test only. 1 Pending, evidence submitted, waiting for human review. 2 Verified, business plus GS1 plus domain checked. 3 Certified, Verified plus a lab attestation. A maker deactivated after a claim shows Red, Maker deactivated after a claim. See the public list on the <a href="makers.html">verified makers page</a>.</p>
+<p class="small">TrueOrigin works worldwide, in every country. Nigeria CAC and UK Companies House are examples of country registries, not a limit. Where a country has no free registry API, the check falls back to manual human review, never to a pass and never to a rejection just because of the country. The same applies to GS1, domain, trademark, and lab checks, and to language, currency, and timezone in the scan result.</p>
 <p class="small">Live is the default. The scan page reads the live ProductRegistry contract on Polygon Amoy, using free view calls. An unknown serial shows Not registered on TrueOrigin, Red. Test mode is the only place demo data is used, and it is clearly marked. A public QR alone is not proof. The verdict comes from the unique serial, the signatures, the concealed single use code, and the public scan log together.</p>
-<p><a href="index.html">Back to home</a> | <a href="producer.html">Producer tool</a> | <a href="makers.html">Verified makers</a></p>
+<p><a href="index.html" data-i18n="backHome">Back to home</a> | <a href="producer.html">Producer tool</a> | <a href="makers.html">Verified makers</a></p>
 </div>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js"></script>
+<!-- v0.8 CDN fallback. The vendored files are the first choice.
+     When a vendored file is missing, for example before it is
+     uploaded, the same file loads from the CDN instead, with the
+     same SRI hash, so the page keeps working. -->
+<script>
+window.__trueoriginFallback = function (name) {
+  var cdn = {
+    ethers: ["https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js", "sha384-lApM4ELRuFNT7NgNqnXB2zFWgSDdhVvmnOHov2DPJz/2zuNpZImXBeklFr18ilvi"],
+    jsqr: ["https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js", "sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx"]
+  }[name];
+  if (!cdn) { return; }
+  var s = document.createElement("script");
+  s.src = cdn[0]; s.integrity = cdn[1]; s.crossOrigin = "anonymous";
+  document.head.appendChild(s);
+};
+</script>
+<script src="vendor/ethers.umd.min.js" integrity="sha384-lApM4ELRuFNT7NgNqnXB2zFWgSDdhVvmnOHov2DPJz/2zuNpZImXBeklFr18ilvi" crossorigin="anonymous" onerror="window.__trueoriginFallback('ethers')"></script>
+<script src="vendor/jsqr.js" integrity="sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx" crossorigin="anonymous" onerror="window.__trueoriginFallback('jsqr')"></script>
 <script src="core/identity.js"></script>
 <script src="core/ledger.js"></script>
+<script src="core/ipfs.js"></script>
+<script src="core/i18n.js"></script>
 <script src="verify.js"></script>
 <script>
+/* Relayer, v0.6. Set RELAYER_URL to the deployed relayer base
+   URL to record scans and concealed uses on chain. Empty means
+   the relayer is not live yet, and concealed uses are recorded
+   on this device only. The relayer key stays server side only
+   and never appears here. */
+var RELAYER_URL = "";
+if (window.TrueOriginVerify && window.TrueOriginVerify.setRelayerUrl) {
+  window.TrueOriginVerify.setRelayerUrl(RELAYER_URL);
+}
 function submitReport() {
   var serial = document.getElementById("reportSerial").value.trim();
   var reason = document.getElementById("reportReason").value.trim();
@@ -110,8 +146,214 @@ function getParam(name) {
   var m = location.search.match(new RegExp("[?&]" + name + "=([^&]+)"));
   return m ? decodeURIComponent(m[1]) : "";
 }
+/* v0.8 language. Auto detect from the browser language first,
+   the manual selector always wins, and the choice is saved in
+   this browser. English is the fallback when a translation is
+   missing. The verdict is re-rendered in the new language. */
+async function changeLanguage(lang) {
+  if (!window.TrueOriginI18n) { return; }
+  await TrueOriginI18n.loadLanguage(lang);
+  TrueOriginI18n.setLanguage(lang);
+  TrueOriginI18n.applyToDocument();
+  if (window.lastVerdict) { renderVerdict(window.lastVerdict, window.lastSerial, window.lastPlace); }
+}
+async function initLanguage() {
+  if (!window.TrueOriginI18n) { return; }
+  var select = document.getElementById("languageSelect");
+  await TrueOriginI18n.initPageLanguage(select);
+}
+/* v0.8 offline state. The banner shows while the browser is
+   offline, and a scan then says plainly that the chain cannot be
+   checked, instead of guessing. */
+function updateOfflineBanner() {
+  var banner = document.getElementById("offlineBanner");
+  if (!banner) { return; }
+  banner.style.display = (!navigator.onLine) ? "block" : "none";
+}
+window.addEventListener("online", updateOfflineBanner);
+window.addEventListener("offline", updateOfflineBanner);
+/* v0.8 IPFS record. A producer can publish the birth record JSON
+   to IPFS at registration and store the CID in a journey event on
+   chain, or pass ?cid= in the link. This fetches the record from a
+   public gateway, no key needed, and checks its hash against the
+   product hash stored on chain. */
+function findIpfsCid(verdict) {
+  var fromParam = getParam("cid");
+  if (fromParam && window.TrueOriginIpfs && TrueOriginIpfs.isCid(fromParam)) { return fromParam; }
+  var events = (verdict && verdict.chain && verdict.chain.events) || [];
+  for (var i = 0; i < events.length; i++) {
+    var text = ((events[i].what || "") + " " + (events[i].how || "")).trim();
+    var m = text.match(/(bafy[A-Za-z0-9]{20,}|bafk[A-Za-z0-9]{20,}|Qm[A-Za-z0-9]{20,})/);
+    if (m) { return m[1]; }
+  }
+  return null;
+}
+async function maybeFetchIpfsRecord(verdict, serial) {
+  var box = document.getElementById("ipfsRecord");
+  if (!box || !window.TrueOriginIpfs || !window.ethers) { return; }
+  var cid = findIpfsCid(verdict);
+  if (!cid) {
+    box.innerHTML = '<p class="small">No IPFS record is linked to this serial yet. The producer can publish the birth record to IPFS at registration, see the producer page, and then the record can be fetched here by its CID.</p>';
+    return;
+  }
+  box.innerHTML = '<p class="small">Fetching the birth record from IPFS, CID <span class="mono">' + escapeHtml(cid) + '</span>…</p>';
+  var res = await TrueOriginIpfs.fetchBirthRecordByCid(cid);
+  if (!res.ok) {
+    box.innerHTML = '<p class="small"><strong>IPFS record could not be fetched.</strong> ' + escapeHtml(res.detail || "") + '</p>';
+    return;
+  }
+  var record = res.record || {};
+  /* When the published record holds the concealed code hash for
+     this serial, the Step 2 check below can verify the code by
+     hash. The code itself is never in the record, only its hash. */
+  var concealed = (res.record && res.record.concealedCodes) || [];
+  for (var j = 0; j < concealed.length; j++) {
+    if (String(concealed[j].serial || "").toUpperCase() === String(serial).toUpperCase() && concealed[j].concealedCodeHash) {
+      window.lastConcealedHash = concealed[j].concealedCodeHash;
+    }
+  }
+  var matchText = "The record was fetched, but there is no on chain product hash to compare it with.";
+  if (verdict.chain && verdict.chain.productHash) {
+    try {
+      var product = {
+        gtin: record.gtin, name: record.product, maker: record.maker,
+        makerLocation: record.makerLocation, batch: record.batch, produced: record.produced,
+        expiry: record.expiry, labResult: record.labResult, certificates: record.certificates || []
+      };
+      var hash = ethers.keccak256(ethers.toUtf8Bytes(TrueOriginVerify.canonicalBirthJson(product, serial)));
+      matchText = (hash.toLowerCase() === String(verdict.chain.productHash).toLowerCase())
+        ? "The IPFS record hash matches the product hash stored on chain. The record was not changed after registration."
+        : "Warning: the IPFS record hash does NOT match the product hash stored on chain. The record was changed after registration.";
+    } catch (e) {
+      matchText = "The IPFS record was fetched, but its hash could not be checked (" + escapeHtml(e.message) + ").";
+    }
+  }
+  box.innerHTML = '<p><strong>Birth record from IPFS.</strong> <a href="' + escapeHtml(res.gatewayUrl) + '">Open the record</a></p><p>' + escapeHtml(record.product || "") + ', batch ' + escapeHtml(record.batch || "") + ', maker ' + escapeHtml(record.maker || "") + '.</p><p class="small">' + escapeHtml(matchText) + '</p>';
+}
 function escapeHtml(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+var cameraStream = null;
+var cameraRaf = null;
+async function startCamera() {
+  var status = document.getElementById("cameraStatus");
+  var video = document.getElementById("cameraVideo");
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    status.innerHTML = '<p><strong>Camera scanning is not supported in this browser.</strong> Type or paste the code in the box below instead.</p>';
+    return;
+  }
+  /* v0.8 camera fallback. BarcodeDetector is not supported on
+     iPhone Safari, so when it is missing this page uses its own
+     vendored jsQR decoder on the camera frames instead. The
+     camera stays on this device, nothing is uploaded. */
+  var hasDetector = ("BarcodeDetector" in window);
+  var hasJsQr = (typeof window.jsQR === "function");
+  if (!hasDetector && !hasJsQr) {
+    status.innerHTML = '<p><strong>This browser can open the camera, but it has no QR decoder.</strong> You can still open the camera to see the code, then type it in the box below.</p>';
+  } else if (!hasDetector) {
+    status.innerHTML = '<p><strong>Opening the camera with the built in QR decoder.</strong> This browser has no built in detector, so the page decodes the QR itself. It works on iPhone Safari.</p>';
+  }
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
+    video.srcObject = cameraStream;
+    video.style.display = "block";
+    await video.play();
+    status.innerHTML = '<p><strong>Camera is on.</strong> Point it at the QR code. The check runs by itself when a code is found.</p>';
+    if (hasDetector) {
+      var detector = new BarcodeDetector({ formats: ["qr_code"] });
+      var scanFrame = async function () {
+        if (!cameraStream) { return; }
+        try {
+          var codes = await detector.detect(video);
+          if (codes && codes.length && codes[0].rawValue) {
+            document.getElementById("codeInput").value = codes[0].rawValue;
+            stopCamera();
+            checkCode(codes[0].rawValue, document.getElementById("placeInput").value.trim());
+            return;
+          }
+        } catch (e) { /* keep scanning, a single frame failure is not fatal */ }
+        cameraRaf = requestAnimationFrame(scanFrame);
+      };
+      scanFrame();
+    } else if (hasJsQr) {
+      var canvas = document.createElement("canvas");
+      var lastTry = 0;
+      var scanFrameJsQr = function () {
+        if (!cameraStream) { return; }
+        var now = Date.now();
+        if (now - lastTry >= 300 && video.videoWidth > 0) {
+          lastTry = now;
+          try {
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            var ctx = canvas.getContext("2d", { willReadFrequently: true });
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            var imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            var found = window.jsQR(imageData.data, imageData.width, imageData.height);
+            if (found && found.data) {
+              document.getElementById("codeInput").value = found.data;
+              stopCamera();
+              checkCode(found.data, document.getElementById("placeInput").value.trim());
+              return;
+            }
+          } catch (e) { /* keep scanning, a single frame failure is not fatal */ }
+        }
+        cameraRaf = requestAnimationFrame(scanFrameJsQr);
+      };
+      scanFrameJsQr();
+    }
+  } catch (e) {
+    status.innerHTML = '<p><strong>Camera could not be opened.</strong> ' + escapeHtml(e && e.message ? e.message : "Check camera permission and try again, or type the code below.") + '</p>';
+  }
+}
+function stopCamera() {
+  if (cameraRaf) { cancelAnimationFrame(cameraRaf); cameraRaf = null; }
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(function (t) { t.stop(); });
+    cameraStream = null;
+  }
+  var video = document.getElementById("cameraVideo");
+  if (video) { video.style.display = "none"; video.srcObject = null; }
+}
+async function checkConcealedStep() {
+  var serial = document.getElementById("concealedSerial").value;
+  var code = document.getElementById("concealedInput").value;
+  var packType = document.getElementById("concealedPackType").value;
+  var box = document.getElementById("concealedStatus");
+  var expectedHash = window.lastConcealedHash || null;
+  box.innerHTML = '<p>Checking the concealed code…</p>';
+  /* Relayer first, when it is set. The use is recorded on
+     chain, so any other shopper in any other place sees
+     Already used. When it is not set, the check below runs
+     on this device only. */
+  if (window.TrueOriginVerify && TrueOriginVerify.relayerConfigured()) {
+    try {
+      var gtin = window.lastCheckedGtin || "";
+      var place = document.getElementById("placeInput").value.trim();
+      var res = await TrueOriginVerify.relayerUseConcealed(gtin, serial, code, place, packType);
+      if (res.ok) {
+        box.innerHTML = '<div class="verdict verdictGreen" style="margin:12px 0"><h2 style="font-size:20px">First use, concealed code checks out</h2><p>' + escapeHtml(res.note || "The concealed code checks out.") + '<br>Recorded on chain, tx <a class="mono" href="' + escapeHtml(res.explorerUrl) + '">' + escapeHtml(res.txHash) + '</a></p></div>';
+        return;
+      }
+      if (res.error === "already-used" || res.error === "concealed-mismatch") {
+        box.innerHTML = '<div class="verdict verdictRed" style="margin:12px 0"><h2 style="font-size:20px">' + (res.error === "already-used" ? "Already used" : "Concealed code does not match") + '</h2><p>' + escapeHtml(res.detail || "") + '</p></div>';
+        return;
+      }
+      box.innerHTML = '<p class="small">The relayer did not record this use (' + escapeHtml(res.detail || res.error || "unknown error") + '). Checking on this device only instead.</p>';
+    } catch (e) {
+      box.innerHTML = '<p class="small">The relayer could not be reached. Checking on this device only instead.</p>';
+    }
+  }
+  var result = await TrueOriginVerify.checkConcealedCode(serial, code, expectedHash, packType);
+  var cls = result.ok ? "verdictGreen" : "verdictRed";
+  if (result.status === "used" || result.status === "mismatch") { cls = "verdictRed"; }
+  box.innerHTML = '<div class="verdict ' + cls + '" style="margin:12px 0"><h2 style="font-size:20px">' + escapeHtml(result.title) + '</h2><p>' + escapeHtml(result.detail) + '</p></div>';
+}
+function updateConcealedNote() {
+  var el = document.getElementById("concealedPackType");
+  var note = document.getElementById("concealedNote");
+  if (!el || !note || !window.TrueOriginIdentity) { return; }
+  note.textContent = TrueOriginIdentity.packTypeInfo(el.value).shopperInstruction;
 }
 function doCheck() {
   var input = document.getElementById("codeInput").value;
@@ -138,6 +380,7 @@ async function checkCode(input, place) {
   }
   var serial = parsed.serial.toUpperCase();
   var mode = getMode();
+  window.lastCheckedGtin = parsed.gtin || "";
   box.innerHTML = '<div class="card"><p><strong>Checking Polygon Amoy…</strong></p><p class="small">' + (mode === "live" ? "Live mode: reading the live contract. An unknown serial shows Not registered on TrueOrigin." : "Test mode: demo data only, clearly marked.") + '</p></div>';
   var verdict;
   try {
@@ -164,11 +407,57 @@ async function checkCode(input, place) {
     TrueOriginVerify.recordScan(serial, place);
   }
   renderVerdict(verdict, serial, place);
+  /* Record the scan on chain through the relayer, when it is
+     set and the product is on chain. The verdict above does not
+     wait for this. The relayer pays the test gas, the shopper
+     pays nothing and needs no wallet. */
+  if (mode === "live" && verdict.source === "live" && verdict.chain && window.TrueOriginVerify.relayerConfigured()) {
+    TrueOriginVerify.relayerRecordScan(parsed.gtin, serial, place).then(function (r) {
+      var note = document.getElementById("relayerScanNote");
+      if (!note) { return; }
+      if (r && r.ok) {
+        note.textContent = "Your scan was recorded on chain by the relayer, tx " + r.txHash + ". Scan count on chain is now " + r.scanCount + ".";
+      } else {
+        note.textContent = "Your scan could not be recorded on chain by the relayer (" + ((r && (r.detail || r.error)) || "relayer error") + "). The verdict above is still from the live chain.";
+      }
+    }).catch(function () {
+      var note = document.getElementById("relayerScanNote");
+      if (note) { note.textContent = "Your scan could not be recorded on chain, the relayer could not be reached. The verdict above is still from the live chain."; }
+    });
+  }
   box.scrollIntoView();
 }
 function renderVerdict(verdict, serial, place) {
+  window.lastVerdict = verdict;
+  window.lastSerial = serial;
+  window.lastPlace = place;
+  /* v0.8 language: translate the verdict title and main detail
+     lines into the shopper language. The on chain record table
+     stays in English. */
+  if (window.TrueOriginVerify) {
+    var vlang = TrueOriginVerify.getLanguage();
+    if (vlang && vlang !== "en") {
+      verdict = TrueOriginVerify.localizeVerdict(verdict, vlang);
+    }
+  }
   var cls = verdict.level === "green" ? "verdictGreen" : verdict.level === "amber" ? "verdictAmber" : "verdictRed";
   var html = '<div class="verdict ' + cls + '"><h2>' + escapeHtml(verdict.title) + '</h2><p>' + escapeHtml(verdict.detail) + '</p></div>';
+
+  /* v0.8 anomaly warning: the same serial seen in two places at
+     once. Plain language, shown under the verdict, never hidden. */
+  if (verdict.anomaly && verdict.anomaly.flagged) {
+    var warningTitle = (window.TrueOriginI18n) ? TrueOriginI18n.t("warningCopied") : "Warning, this code looks copied";
+    html += '<div class="verdict verdictRed"><h2>' + escapeHtml(warningTitle) + '</h2><p>' + escapeHtml(verdict.anomaly.reason) + '</p></div>';
+  }
+  /* v0.8 authorised seller check: the shop is only a warning when
+     it is not on the maker list, not proof of a fake. */
+  if (verdict.sellerCheck && place) {
+    if (verdict.sellerCheck.listed === true) {
+      html += '<div class="card"><p><strong>This shop is on the maker authorised seller list.</strong> ' + escapeHtml(verdict.sellerCheck.seller.name) + ', ' + escapeHtml(verdict.sellerCheck.seller.place) + '.</p></div>';
+    } else if (verdict.sellerCheck.listed === false) {
+      html += '<div class="card"><p><strong>This shop is not on the maker authorised seller list.</strong> That does not prove the product is fake, the list may be out of date, but check with the maker directly before you trust this product. Known sellers: ' + escapeHtml(verdict.sellerCheck.sellers.map(function (s) { return s.name + ", " + s.place; }).join("; ") || "none listed") + '.</p></div>';
+    }
+  }
 
   if ((verdict.source === "chain" || verdict.source === "live") && verdict.chain) {
     html += '<div class="card"><p><strong>Source: Live on chain, Polygon Amoy.</strong> This verdict comes from the live ProductRegistry contract, not from demo data. <a href="' + escapeHtml(verdict.chain.explorerUrl) + '">View the contract on Amoy Explorer</a>.</p></div>';
@@ -242,7 +531,7 @@ function renderVerdict(verdict, serial, place) {
     } catch (e) {
       localScans = [];
     }
-    html += '<p>On chain scan count: <strong>' + verdict.chain.scanCount + '</strong></p><p>Scans in this browser: <strong>' + localScans.length + '</strong> (local only, not on chain).</p><p class="small">This page does not record scans on chain. On chain scans are recorded by a relayer, not yet live.</p>';
+    html += '<p>On chain scan count: <strong>' + verdict.chain.scanCount + '</strong></p><p>Scans in this browser: <strong>' + localScans.length + '</strong> (local only, not on chain).</p><p class="small" id="relayerScanNote">' + ((window.TrueOriginVerify && TrueOriginVerify.relayerConfigured()) ? "Sending this scan to the relayer to record it on chain…" : "This page does not record scans on chain by itself. The relayer is not set, so this scan stays local only. When RELAYER_URL is set, the scan is recorded on chain by the relayer.") + '</p>';
   } else if (verdict.scans && verdict.scans.length) {
     html += '<p>Scan count in the demo records: <strong>' + verdict.scans.length + '</strong></p><table><tr><th>When</th><th>Place</th><th>Type</th></tr>' + verdict.scans.map(function(s){ return "<tr><td>" + escapeHtml(s.at) + "</td><td>" + escapeHtml(s.place) + "</td><td>" + escapeHtml(s.kind) + "</td></tr>"; }).join("") + '</table><p class="small">Your scan just now was added to the local scan log in this browser, so a second check of the same serial will show Amber.</p>';
   } else if (verdict.source === "demo") {
@@ -251,8 +540,39 @@ function renderVerdict(verdict, serial, place) {
     html += '<p><strong>No earlier scans found.</strong></p>';
   }
   html += '</div>';
+  /* Step 2, concealed code, v0.5. Only after the public QR check.
+     The shopper opens the pack, finds the code in the place the
+     pack type says, and enters it. Verified locally by hash when a
+     producer hash is available, otherwise as a first use check in
+     this browser. On chain recording needs a relayer, not built yet. */
+  var packOptions = "";
+  if (window.TrueOriginIdentity && window.TrueOriginIdentity.packTypes) {
+    var keys = Object.keys(window.TrueOriginIdentity.packTypes);
+    packOptions = keys.map(function (k) {
+      var info = window.TrueOriginIdentity.packTypes[k];
+      return '<option value="' + escapeHtml(k) + '">' + escapeHtml(info.label) + ', ' + escapeHtml(info.placement) + '</option>';
+    }).join("");
+  } else {
+    packOptions = '<option value="box">Box, Inside the pack, under a seal</option><option value="bottle_cap">Bottle cap, Under the cap</option><option value="label_scratch">Label scratch, On the label, under a scratch layer</option>';
+  }
+  var concealedAlreadyUsed = verdict.chain ? !!verdict.chain.concealedUsed : (verdict.product && verdict.title === "Already used");
+  html += '<div class="card"><h2 style="margin-top:0">Step 2, after you open it, check the concealed code</h2>'
+    + '<p>Step 1 was the public QR, before you buy. Step 2 is the concealed code, after you open. It can be used only once.</p>'
+    + (concealedAlreadyUsed ? '<p><strong>This concealed code was already used.</strong> Do not trust this unit as new.</p>' : '')
+    + '<input type="hidden" id="concealedSerial" value="' + escapeHtml(serial) + '">'
+    + '<label for="concealedPackType"><strong>Pack type</strong></label><select id="concealedPackType" onchange="updateConcealedNote()">' + packOptions + '</select>'
+    + '<p class="small" id="concealedNote">Open the pack. The concealed code is inside, under the seal.</p>'
+    + '<label for="concealedInput"><strong>Concealed code, 8 characters</strong></label><input id="concealedInput" placeholder="e.g. A1B2C3D4" maxlength="8" style="text-transform:uppercase">'
+    + '<p><button type="button" onclick="checkConcealedStep()">Check concealed code</button></p>'
+    + '<div id="concealedStatus"></div>'
+    + '<p class="small">The concealed code is checked against the hash in the producer record. When no producer record is available, the code cannot be verified, and it is never treated as a first use. When the relayer is set, this concealed check is recorded on chain, so another shopper in another place will see Already used. When it is not set, this check is recorded on this device only.</p></div>';
+  html += '<div class="card"><h2 style="margin-top:0">Birth record, from IPFS when the producer published it</h2><div id="ipfsRecord"><p class="small">Checking for a published record…</p></div></div>';
   document.getElementById("result").innerHTML = html;
+  updateOfflineBanner();
+  maybeFetchIpfsRecord(verdict, serial);
 }
+updateOfflineBanner();
+initLanguage();
 var initial = getParam("code");
 if (initial) {
   document.getElementById("codeInput").value = initial;
