@@ -47,11 +47,14 @@ test("config.js agrees with VERSION.json and deployments/amoy.json", () => {
   assert.equal(config.version, version.version);
   assert.ok(Array.isArray(config.rpcs) && config.rpcs.length >= 1);
   assert.ok(Array.isArray(config.abi) && config.abi.length > 0);
+  assert.ok(Array.isArray(config.viewsAbi) && config.viewsAbi.length > 0);
 });
 
 test("config ABI holds the functions the pages and relayer call", () => {
   const config = readConfigJs();
-  const functions = config.abi
+  // v0.8: writes live on the registry ABI, reads live on the views
+  // ABI, so the functions the pages and relayer call span both.
+  const functions = [...(config.abi || []), ...(config.viewsAbi || [])]
     .filter((e) => e.type === "function")
     .map((e) => e.name);
   for (const name of [
@@ -88,4 +91,9 @@ test("config ABI matches the compiled artifact when the artifact exists", () => 
   const artifact = readJson("../build/ProductRegistry.json");
   const config = readConfigJs();
   assert.deepEqual(config.abi, artifact.abi);
+  const viewsPath = new URL("../build/ProductRegistryViews.json", import.meta.url);
+  if (existsSync(viewsPath)) {
+    const viewsArtifact = readJson("../build/ProductRegistryViews.json");
+    assert.deepEqual(config.viewsAbi, viewsArtifact.abi);
+  }
 });
