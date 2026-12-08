@@ -2,6 +2,8 @@
   "description": "TrueOrigin: open product authenticity. Live producer registration and live scan on Polygon Amoy.",
   "devDependencies": {
     "ethers": "^6.17.0",
+    "jsqr": "^1.4.0",
+    "qrcode": "^1.5.3",
     "solc": "^0.8.39"
   },
   "license": "Apache-2.0",
@@ -10,12 +12,12 @@
   "scripts": {
     "compile": "node scripts/compile.mjs",
     "deploy": "node scripts/deploy.mjs",
+    "export-epcis": "node scripts/export-epcis.mjs",
+    "generate-config": "node scripts/generate-config.mjs",
     "register-demo": "node scripts/register-demo.mjs",
-    "test": "node --test test/test.mjs",
+    "test": "node --test test/test.mjs test/epcis.mjs test/config.mjs",
     "test:relayer": "node --test test/relayer.mjs",
     "relayer": "node relayer/server.mjs",
-    "relayer:backup": "node relayer/backup.mjs export",
-    "relayer:keygen": "node relayer/backup.mjs keygen",
     "register-live-test": "node scripts/register-live-test.mjs",
     "register-verify-test": "node scripts/register-verify-test.mjs"
   },
