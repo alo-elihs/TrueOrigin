@@ -4,6 +4,10 @@ compatibility_date = "2026-12-08"
 [vars]
 AMOY_RPC_URL = "https://polygon-amoy-bor-rpc.publicnode.com"
 CONTRACT_ADDRESS = "0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7"
+# Optional extra list only, v0.8.1. Empty refuses nothing.
+# A domain is approved automatically when its maker is
+# Verified or Certified, the domain matches the maker
+# profile, and the automatic checks do not fail.
 RELAYER_APPROVED_DOMAINS = ""
 RELAYER_ALLOWED_ORIGINS = "https://alo-elihs.github.io,http://localhost:8787"
 RELAYER_DAILY_SPEND_CAP_POL = "1.0"
