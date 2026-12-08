@@ -29,36 +29,64 @@ header,.noPrint{display:none}
 main{max-width:100%;padding:0}
 .card{border:0;padding:0}
 .labelGrid{grid-template-columns:1fr 1fr}
+/* v0.8 two separate print runs. Public labels and concealed codes
+   are never on the same sheet. Printing labels hides the
+   concealed section, printing concealed slips hides everything
+   else. The mode is set by the button that starts the print. */
+body.print-labels #concealedSection{display:none}
+body.print-concealed #output{display:none}
+body.print-concealed #concealedSection{display:block}
 }
+.concealedWarning{background:#fff3cd;border:2px solid #a86a00;border-radius:10px;padding:14px;margin:12px 0}
+.concealedSlip{border:2px dashed #a86a00;border-radius:10px;padding:12px;text-align:center;break-inside:avoid}
+.concealedSlip p{margin:6px 0;font-size:13px}
 </style>
 </head>
 <body>
 <header>
 <main style="padding:0">
 <p style="margin:0"><a href="index.html">TRUEORIGIN</a></p>
-<h1 style="margin:6px 0 0;font-size:26px">Producer tool, live</h1>
+<h1 style="margin:6px 0 0;font-size:26px" data-i18n="producerTitle">Producer tool, live</h1>
 <p style="margin:4px 0 0;opacity:.92">Register a real batch on Polygon Amoy. Connect a wallet, generate serials, register them on chain, print QR labels. Shoppers can scan them live at once.</p>
 <p style="margin:8px 0 0"><span class="badge">LIVE, Amoy testnet</span> <span class="small" style="color:#fff">Testnet, not mainnet. Test POL has no real value. A producer needs a little test POL for gas, free from the faucet.</span></p>
+<p style="margin:8px 0 0;opacity:.92">Zero cost: no custom domain needed, this site lives free on GitHub Pages, and Amoy testnet is free. No paid service, no real money anywhere here. The relayer is an optional free tier server that pays test gas so a producer can register with no wallet. It is not live yet until it is deployed and RELAYER_URL below is set.</p>
 </main>
 </header>
 <main>
+<div style="text-align:right"><label for="languageSelect"><span data-i18n="languageLabel">Language</span></label> <select id="languageSelect" style="width:auto;padding:8px" onchange="changeLanguage(this.value)"></select></div>
 <div class="card noPrint">
 <h2 style="margin-top:0">1. Connect your wallet</h2>
 <p class="small">Use MetaMask or any wallet that works in your browser. The producer page never sees your private key. Your wallet signs the birth record and pays the gas, in test POL on Amoy.</p>
-<p><button type="button" onclick="connectWallet()">Connect wallet</button></p>
+<p><button type="button" onclick="connectWallet()" data-i18n="connectWallet">Connect wallet</button></p>
 <div id="walletStatus"><p class="small">Not connected yet.</p></div>
 <p class="small">No wallet? Install MetaMask, then come back here. Low on test POL? Get free test POL from the <a href="https://faucet.polygon.technology" target="_blank" rel="noopener">Polygon faucet</a>, select Amoy and token POL.</p>
 </div>
 
 <div class="card noPrint">
-<h2 style="margin-top:0">2. Register as a maker</h2>
+<h2 style="margin-top:0">Register without a wallet, through the relayer</h2>
+<p class="small">No wallet, no gas, no sign in beyond your company email. The relayer pays the Amoy test gas from its own test wallet, and creates a maker wallet for you on its server. You fill in the same product form in step 4, choose the pack type, and press Register this batch through the relayer.</p>
+<p class="small"><strong>Verification is not lowered.</strong> The wallet free path is convenience only. A Live batch needs a Verified or Certified maker, level 2 or 3, and a company prefix owned by that maker on chain. An Unverified maker is rejected for Live use, and must submit verification evidence and wait for human review first. Test mode lets you try the flow, but a test batch shows Amber, never Green. A scammer who registers first with a real company name gets an Unverified account and nothing more, no Live batch, no Green, no prefix.</p>
+<p class="small" id="relayerStatusLine">Relayer status is checked when this page loads.</p>
+<label for="relayerEmail">Company email, from your company domain</label>
+<input id="relayerEmail" value="" placeholder="you@yourcompany.example">
+<label for="relayerMode">Relayer mode</label>
+<select id="relayerMode">
+<option value="live">Live, needs a Verified maker and a claimed company prefix</option>
+<option value="test">Test, try the flow, products show Amber, never Green</option>
+</select>
+<p><button type="button" onclick="createRelayerMaker()">Create my relayer maker account</button> <button type="button" onclick="submitVerificationViaRelayer()" class="secondary">Submit verification through the relayer</button> <button type="button" onclick="claimPrefixViaRelayer()" class="secondary">Claim my company prefix through the relayer</button></p>
+<div id="relayerStatus"><p class="small">No relayer maker account created yet in this browser.</p></div>
+</div>
+
+<div class="card noPrint">
+<h2 style="margin-top:0" data-i18n="registerMakerTitle">2. Register as a maker</h2>
 <p class="small">Any producer can register as a maker, with no owner approval needed to start. You are an open maker until the owner verifies you. The scan page shows the difference, so shoppers can tell a verified maker from an open maker.</p>
 <p><button type="button" onclick="registerMaker()">Register as a maker with the name above</button></p>
 <div id="makerStatus"><p class="small">Maker status is checked after you connect.</p></div>
 </div>
 
 <div class="card noPrint">
-<h2 style="margin-top:0">3. Verify my company, optional but needed for a Green scan</h2>
+<h2 style="margin-top:0" data-i18n="verifyCompanyTitle">3. Verify my company, optional but needed for a Green scan</h2>
 <p class="small">Open makers can register products, but shoppers only get a full Green from a Verified or Certified maker. An Unverified maker gets Amber, never Green. Verification is human at first: a reviewer checks your evidence, then the owner marks you Verified on chain. A lab attestation can then make you Certified.</p>
 <p class="small"><strong>Levels:</strong> 0 Unverified, test only, Amber in Live mode. 1 Pending, evidence submitted, waiting for review, Amber. 2 Verified, business plus GS1 plus domain checked, products can show Green. 3 Certified, Verified plus a lab attestation, Green with a Certified badge.</p>
 <label for="legalName">Company legal name</label>
@@ -82,6 +110,8 @@ main{max-width:100%;padding:0}
 </div>
 
 <div class="card noPrint">
+<h2 style="margin-top:0" data-i18n="fillProductTitle">4. Fill in the product and choose the pack type</h2>
+<p class="small">One path, in order: connect, register as a maker, verify if you want Green, fill in the product, choose the pack type, generate serials, register the batch, print the labels.</p>
 <label for="maker">Maker name</label>
 <input id="maker" value="Sunrise Bee Farm">
 <label for="makerLocation">Maker location</label>
@@ -104,31 +134,87 @@ main{max-width:100%;padding:0}
 <input id="productPrefix" value="HONE" maxlength="4">
 <label for="count">How many labels</label>
 <select id="count"><option>10</option><option>5</option><option>20</option></select>
-<button type="button" onclick="generateAndRegister()">Generate serials and register them on chain</button>
-<p class="small">Each serial is wallet style, 24 characters: 4 company prefix plus 4 product prefix plus 12 crypto random characters plus a 4 character checksum. The checksum is the SHA 256 hash of the first 20 characters, so a typo or a forged serial fails the check before any ledger lookup. The QR code is a GS1 Digital Link, so it works at checkout and on a phone. Registration is one batch transaction for all the serials, so a producer pays gas once per batch, not once per unit. The concealed single use code is not printed here yet. In a real launch it would be printed inside the pack, under a seal.</p>
+<label for="packType">Pack type, where the concealed code goes</label>
+<select id="packType" onchange="updatePackNote()">
+<option value="box">Box, concealed code inside the pack, under a seal</option>
+<option value="bottle_cap">Bottle cap, concealed code under the cap, for water, soft drinks and other single exposed products</option>
+<option value="label_scratch">Label scratch, concealed code on the label, under a scratch layer</option>
+</select>
+<p class="small" id="packTypeNote">Box: print the public QR on the outside of the box. Print the concealed code on a slip inside the pack, under the seal.</p>
+<button type="button" onclick="generateAndRegister()" data-i18n="registerBatchButton">5. Generate serials and register them on chain</button>
+<button type="button" onclick="registerViaRelayer()" class="secondary" data-i18n="registerRelayerButton">Register this batch through the relayer, no wallet</button>
+<p class="small">Each serial is wallet style, 24 characters: 4 company prefix plus 4 product prefix plus 12 crypto random characters plus a 4 character checksum. The checksum is the SHA 256 hash of the first 20 characters, so a typo or a forged serial fails the check before any ledger lookup. The QR code is a GS1 Digital Link, so it works at checkout and on a phone. Registration is one batch transaction for all the serials, so a producer pays gas once per batch, not once per unit. Each unit also gets its own concealed single use code, 8 characters, printed in the right place for the pack type you chose. The concealed code itself is never stored on chain. Only its hash, bound to the serial, is kept in the JSON download, so a shopper check can verify the code by hash. <strong>Concealed codes are never printed on the same sheet or screen as the public QR.</strong> They live in a separate confidential section below, with their own download and their own print run. Anyone who can read a concealed code before the pack is opened can use it, so keep that sheet and that file away from the public labels.</p>
 <div id="registerStatus"></div>
 </div>
 
 <div id="output"></div>
 
+<div id="concealedSection" style="display:none"></div>
+
+<div class="card noPrint">
+<h2 style="margin-top:0">Publish the birth record to IPFS</h2>
+<p class="small">The birth record JSON is the proof that matches the product hash on chain, but today it only lives in your download. Publishing it to IPFS means any shopper can fetch it by its CID, without you, and the scan page can check the hash against the chain. This needs a free Pinata JWT or a web3.storage token, your key, never shared, stored only in this browser. See <a href="docs/IPFS.md">docs/IPFS.md</a> for the exact free tier setup steps. With no key, this button tells you so plainly and keeps a local copy instead.</p>
+<label for="ipfsProvider">IPFS provider</label>
+<select id="ipfsProvider"><option value="pinata">Pinata, free tier, pinJSONToIPFS</option><option value="web3storage">web3.storage, free tier</option></select>
+<label for="ipfsKey">Your key, Pinata JWT or web3.storage token, stored only in this browser</label>
+<input id="ipfsKey" type="password" placeholder="Paste your key here, it never leaves this browser except to the IPFS provider you chose">
+<p><button type="button" onclick="publishRecordToIpfs()" data-i18n="publishIpfsButton">Publish record to IPFS</button> <button type="button" onclick="storeCidOnChain()" class="secondary">Store the CID on chain as a journey event</button></p>
+<div id="ipfsStatus"><p class="small">No record published yet. Register a batch first.</p></div>
+</div>
+
+<div class="card noPrint">
+<h2 style="margin-top:0">Authorised sellers</h2>
+<p class="small">Shoppers who type their place get a warning when the shop is not on your authorised seller list. Add the shops that sell your product, with the place exactly as a shopper would type it, for example London, United Kingdom. The list is stored in this browser for now.</p>
+<label for="sellerName">Seller name</label>
+<input id="sellerName" placeholder="London Market Store">
+<label for="sellerPlace">Seller place</label>
+<input id="sellerPlace" placeholder="London, United Kingdom">
+<p><button type="button" onclick="addSeller()" data-i18n="addSellerButton">Add authorised seller</button></p>
+<div id="sellerStatus"></div>
+</div>
+
+<div class="card noPrint">
+<h2 style="margin-top:0">Scale, batches today and the merkle root path</h2>
+<p class="small">Today a batch is at most 20 units in one on chain transaction, because the v0.4 contract registers every serial in the call, and gas grows with the batch. Every unit is validated off chain first, and a batch with any bad unit is not submitted at all, so a bad batch is never half registered. For larger runs, split the batch into groups of 20. The future scale path is a merkle root batch: the producer builds a merkle tree of all the unit hashes off chain, registers only the 32 byte root on chain in one cheap call, and a shopper proves a unit belongs to the batch with a merkle proof. That needs a contract change, which another workstream owns, see docs/SCALING.md. It is not implemented here.</p>
+<p class="small">TrueOrigin works worldwide, in every country. Nigeria CAC and UK Companies House are examples of country registries, not a limit. Where a country has no free registry API, the check falls back to manual human review, never to a pass and never to a rejection just because of the country.</p>
+</div>
+
 <div class="card noPrint">
 <h2 style="margin-top:0">How to use the labels</h2>
 <ol>
-<li>Connect your wallet and register as a maker, once.</li>
-<li>Verify your company if you want shoppers to see a full Green. Submit your evidence, claim your company prefix, and wait for a human reviewer. Unverified makers can still register, but their products show Amber, never Green.</li>
-<li>Fill in the product, generate serials, and register the batch on chain. Wait for the transaction to confirm, then the labels appear.</li>
-<li>Print this page. Cut out the labels and stick one on each unit.</li>
-<li>Scan a label with the scan page. It reads the live contract and shows Green on first use.</li>
-<li>Download the record as JSON and keep it safe. The hash of that JSON is what is stored on chain, so the JSON is the proof that matches the chain. A future version will also publish the JSON to IPFS, so shoppers can fetch it without you.</li>
+<li>Step 1, connect your wallet and register as a maker, once.</li>
+<li>Step 2, verify your company if you want shoppers to see a full Green. Submit your evidence, claim your company prefix, and wait for a human reviewer. Unverified makers can still register, but their products show Amber, never Green.</li>
+<li>Step 3, fill in the product, choose the pack type, generate serials, and register the batch on chain. Wait for the transaction to confirm, then the labels appear.</li>
+<li>Step 4, print the public labels only. The print button for labels hides the concealed codes. Cut out the labels and stick one public QR on each unit, in the place the pack type says. Do the concealed codes in a separate, access controlled print run, step 4b, never on the same sheet as the public QR. Put each concealed code in the right place for that pack type, Box inside the pack under a seal, Bottle cap under the cap, Label scratch on the label under a scratch layer. Never print a concealed code where it can be seen before opening.</li>
+<li>Step 4b, concealed codes, confidential. The concealed codes appear in a separate section below only after you tick that you understand they must stay separate from the public labels. Download them as a separate confidential file, encrypted with a passphrase if you want, or print them as their own run. Do not email the plain file, do not leave the sheet on a shared printer, and do not share it with anyone who does not pack the product.</li>
+<li>Step 5, scan a label with the scan page. It reads the live contract and shows Green on first use. Then open the pack and check the concealed code as the second step.</li>
+<li>Step 6, download the record as JSON and keep it safe. The hash of that JSON is what is stored on chain, so the JSON is the proof that matches the chain. The public record holds the pack type and the concealed code hashes only, never the codes themselves. The codes live in their own confidential download. Publish the record to IPFS with the button below, so shoppers can fetch it without you, and store the CID on chain as a journey event.</li>
 </ol>
-<p><button type="button" onclick="window.print()">Print labels</button> <button type="button" onclick="downloadRecord()" class="secondary">Download record as JSON</button></p>
-<p><a href="index.html">Back to home</a> | <a href="scan.html">Scan page</a></p>
+<p><button type="button" onclick="printLabels()" data-i18n="printLabelsButton">Print public labels only</button> <button type="button" onclick="downloadRecord()" class="secondary" data-i18n="downloadRecordButton">Download public record as JSON, no concealed codes</button></p>
+<p><a href="index.html" data-i18n="backHome">Back to home</a> | <a href="scan.html">Scan page</a></p>
 </div>
 </main>
-<script src="https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+<!-- v0.8 CDN fallback. The vendored files are the first choice.
+     When a vendored file is missing, for example before it is
+     uploaded, the same file loads from the CDN instead, with the
+     same SRI hash, so the page keeps working. -->
+<script>
+window.__trueoriginFallback = function (name) {
+  var cdn = {
+    ethers: ["https://cdn.jsdelivr.net/npm/ethers@6.17.0/dist/ethers.umd.min.js", "sha384-lApM4ELRuFNT7NgNqnXB2zFWgSDdhVvmnOHov2DPJz/2zuNpZImXBeklFr18ilvi"]
+  }[name];
+  if (!cdn) { return; }
+  var s = document.createElement("script");
+  s.src = cdn[0]; s.integrity = cdn[1]; s.crossOrigin = "anonymous";
+  document.head.appendChild(s);
+};
+</script>
+<script src="vendor/ethers.umd.min.js" integrity="sha384-lApM4ELRuFNT7NgNqnXB2zFWgSDdhVvmnOHov2DPJz/2zuNpZImXBeklFr18ilvi" crossorigin="anonymous" onerror="window.__trueoriginFallback('ethers')"></script>
+<script src="vendor/qrcode.min.js" integrity="sha384-HCo6hlFb/kZVjTbKQN/HAv5en/FNwRCAp6kIJdG8jqm8H5uZt0by6zr4ZXxItqvO" crossorigin="anonymous"></script>
 <script src="core/identity.js"></script>
 <script src="core/ledger.js"></script>
+<script src="core/ipfs.js"></script>
+<script src="core/i18n.js"></script>
 <script src="verify.js"></script>
 <script>
 var CHAIN = {
@@ -155,14 +241,36 @@ var CHAIN = {
     "function claimPrefix(string companyPrefix, bytes32 proofHash) external"
   ]
 };
+/* Relayer, v0.6. Set RELAYER_URL to the deployed relayer base
+   URL, for example https://trueorigin-relayer.yourname.workers.dev,
+   to enable the wallet free path. Empty means the relayer is not
+   live yet, and the relayer buttons explain that instead of
+   failing silently. The relayer key stays server side only and
+   never appears here. */
+var RELAYER_URL = "";
+if (window.TrueOriginVerify && window.TrueOriginVerify.setRelayerUrl) {
+  window.TrueOriginVerify.setRelayerUrl(RELAYER_URL);
+}
 var connectedSigner = null;
 var connectedAddress = null;
 var connectedContract = null;
 var lastRecord = null;
 var lastTx = null;
+/* v0.8: concealed codes are kept apart from the public record.
+   lastConcealed holds the codes, lastRecord never does. */
+var lastConcealed = null;
+var lastPackInfo = null;
+var lastIpfsCid = null;
 
 function escapeHtml(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+function updatePackNote() {
+  var el = document.getElementById("packType");
+  var note = document.getElementById("packTypeNote");
+  if (!el || !note || !window.TrueOriginIdentity) { return; }
+  var info = TrueOriginIdentity.packTypeInfo(el.value);
+  note.textContent = info.label + ": " + info.factoryInstruction;
 }
 function canonicalJson(product, serial) {
   return JSON.stringify({
@@ -348,6 +456,8 @@ async function generateAndRegister() {
   var companyPrefix = document.getElementById("companyPrefix").value.trim().toUpperCase();
   var productPrefix = document.getElementById("productPrefix").value.trim().toUpperCase();
   var count = parseInt(document.getElementById("count").value, 10) || 10;
+  var packType = document.getElementById("packType").value;
+  var packInfo = TrueOriginIdentity.packTypeInfo(packType);
   if (!TrueOriginIdentity.validateGTIN(gtin)) { alert("GTIN check digit does not match. Try 09506000134352 for honey or 09506000134369 for olive oil."); return; }
   if (!/^[A-Z]{4}$/.test(companyPrefix) || !/^[A-Z]{4}$/.test(productPrefix)) { alert("Company prefix and product prefix must each be exactly 4 letters, A to Z."); return; }
   var expiry = Math.floor(Date.parse(expiryText) / 1000);
@@ -359,6 +469,23 @@ async function generateAndRegister() {
     var serials = await TrueOriginIdentity.generateWalletSerials(companyPrefix, productPrefix, count);
     var checks = await Promise.all(serials.map(function (s) { return TrueOriginIdentity.verifySerialChecksum(s); }));
     if (checks.some(function (c) { return !c.checksumValid; })) { status.innerHTML = '<p><strong>Serial checksum check failed. Please generate again.</strong></p>'; return; }
+    var concealedCodes = TrueOriginIdentity.generateConcealedCodes(count);
+    var concealedHashes = await Promise.all(serials.map(function (s, i) { return TrueOriginIdentity.concealedCodeHash(s, concealedCodes[i]); }));
+    var concealed = serials.map(function (s, i) {
+      return { serial: s, concealedCode: concealedCodes[i], concealedCodeHash: concealedHashes[i], packType: packInfo.id, placement: packInfo.placement };
+    });
+    /* v0.8 all or nothing: every unit is validated off chain
+       before anything is signed or submitted. A batch with any
+       bad unit is not submitted at all, and the errors are listed
+       per unit, so the producer can fix them and try again. */
+    var batchCheck = await TrueOriginIdentity.validateBatch({
+      gtin: gtin, companyPrefix: companyPrefix, productPrefix: productPrefix,
+      expiry: expiryText, serials: serials, concealedCodes: concealedCodes
+    });
+    if (!batchCheck.ok) {
+      status.innerHTML = '<p><strong>Batch not submitted, ' + batchCheck.errors.length + ' problem(s) found. Fix them and try again, nothing was signed and nothing went on chain.</strong></p><ul>' + batchCheck.errors.map(function (e) { return '<li>Unit ' + e.unit + (e.serial ? ' (' + escapeHtml(e.serial) + ')' : '') + ': ' + escapeHtml(e.error) + '</li>'; }).join("") + '</ul>';
+      return;
+    }
     var productInfo = { name: product, maker: maker, makerLocation: makerLocation, gtin: gtin, batch: batch, produced: produced, expiry: expiryText, labResult: labResult, certificates: [] };
     var gtins = [];
     var hashes = [];
@@ -384,41 +511,394 @@ async function generateAndRegister() {
     lastTx = { hash: tx.hash, block: receipt.blockNumber, contract: CHAIN.address };
     var record = TrueOriginIdentity.createBirthRecord({ serial: serials[0], gtin: gtin, product: product, maker: maker, makerLocation: makerLocation, batch: batch, produced: produced, expiry: expiryText, labResult: labResult, certificates: [] });
     record.serials = serials;
+    record.packType = packInfo.id;
+    record.packPlacement = packInfo.placement;
+    record.packFactoryInstruction = packInfo.factoryInstruction;
+    /* v0.8: the public record holds the concealed code hashes
+       only, never the codes. The codes live in lastConcealed, a
+       separate confidential download and print run. */
+    record.concealedCodeHashes = concealed.map(function (c) { return { serial: c.serial, concealedCodeHash: c.concealedCodeHash, packType: c.packType, placement: c.placement }; });
     record.productHashes = hashes;
     record.contract = CHAIN.address;
     record.registerTx = tx.hash;
     record.registerBlock = receipt.blockNumber;
     record.makerAddress = connectedAddress;
     lastRecord = record;
+    lastConcealed = concealed;
+    lastPackInfo = packInfo;
     status.innerHTML = '<p><strong>Registered on chain.</strong> ' + serials.length + ' units, batch ' + escapeHtml(batch) + ', block ' + receipt.blockNumber + '.<br>Transaction: <a class="mono" href="' + CHAIN.explorer + '/tx/' + tx.hash + '">' + escapeHtml(tx.hash) + '</a><br>Contract: <a class="mono" href="' + CHAIN.explorer + '/address/' + CHAIN.address + '">' + escapeHtml(CHAIN.address) + '</a></p>';
-    var out = document.getElementById("output");
-    out.innerHTML = '<div class="card"><h2 style="margin-top:0">Labels for ' + escapeHtml(product) + '</h2><p>Maker: ' + escapeHtml(maker) + ', ' + escapeHtml(makerLocation) + '<br>Batch: ' + escapeHtml(batch) + ' | Produced: ' + escapeHtml(produced) + ' | Expiry: ' + escapeHtml(expiryText) + '<br>On chain, block ' + receipt.blockNumber + ', tx <span class="mono">' + escapeHtml(tx.hash) + '</span></p><div class="labelGrid" id="labelGrid"></div></div>';
-    var grid = document.getElementById("labelGrid");
-    serials.forEach(function (serial) {
-      var link = TrueOriginIdentity.formatDigitalLink(gtin, serial);
-      var div = document.createElement("div");
-      div.className = "qrLabel";
-      div.innerHTML = "<p><strong>" + escapeHtml(product) + "</strong><br>" + escapeHtml(maker) + "<br>Batch " + escapeHtml(batch) + "</p><canvas></canvas><p>Serial: " + escapeHtml(serial) + "<br>" + escapeHtml(link) + "</p>";
-      grid.appendChild(div);
-      var canvas = div.querySelector("canvas");
-      if (window.QRCode) {
-        QRCode.toCanvas(canvas, link, { width: 140 }, function (err) { if (err) { canvas.outerHTML = "<p>QR code could not load. Link: " + escapeHtml(link) + "</p>"; } });
-      } else {
-        canvas.outerHTML = "<p>QR library did not load. Link: " + escapeHtml(link) + "</p>";
-      }
-    });
-    out.scrollIntoView();
+    showLabels(productInfo, serials, concealed, packInfo, tx.hash, receipt.blockNumber);
   } catch (e) {
     status.innerHTML = '<p><strong>Registration failed.</strong> ' + escapeHtml(e && e.message ? e.message : "Unknown error") + '</p>';
   }
 }
+function showLabels(productInfo, serials, concealed, packInfo, txHash, blockNumber) {
+  var out = document.getElementById("output");
+  var product = productInfo.name;
+  var maker = productInfo.maker;
+  var makerLocation = productInfo.makerLocation;
+  var batch = productInfo.batch;
+  var produced = productInfo.produced;
+  var expiryText = productInfo.expiry;
+  var gtin = productInfo.gtin;
+  out.innerHTML = '<div class="card"><h2 style="margin-top:0">Public labels for ' + escapeHtml(product) + '</h2><p>Maker: ' + escapeHtml(maker) + ', ' + escapeHtml(makerLocation) + '<br>Batch: ' + escapeHtml(batch) + ' | Produced: ' + escapeHtml(produced) + ' | Expiry: ' + escapeHtml(expiryText) + '<br>Pack type: ' + escapeHtml(packInfo.label) + ', ' + escapeHtml(packInfo.placement) + '<br>On chain, block ' + blockNumber + ', tx <span class="mono">' + escapeHtml(txHash) + '</span></p><p><strong>Factory line, ' + escapeHtml(packInfo.label) + ':</strong> ' + escapeHtml(packInfo.factoryInstruction) + '</p><p class="small"><strong>These labels hold the public QR only.</strong> No concealed code is printed here, on screen or on paper. The concealed codes are in the separate confidential section below.</p><div class="labelGrid" id="labelGrid"></div></div>';
+  var grid = document.getElementById("labelGrid");
+  serials.forEach(function (serial, idx) {
+    var link = TrueOriginIdentity.formatDigitalLink(gtin, serial);
+    var div = document.createElement("div");
+    div.className = "qrLabel";
+    div.innerHTML = "<p><strong>" + escapeHtml(product) + "</strong><br>" + escapeHtml(maker) + "<br>Batch " + escapeHtml(batch) + "</p><canvas></canvas><p>Serial: " + escapeHtml(serial) + "<br>" + escapeHtml(link) + "</p>";
+    grid.appendChild(div);
+    var canvas = div.querySelector("canvas");
+    if (window.QRCode) {
+      QRCode.toCanvas(canvas, link, { width: 140 }, function (err) { if (err) { canvas.outerHTML = "<p>QR code could not load. Link: " + escapeHtml(link) + "</p>"; } });
+    } else {
+      canvas.outerHTML = "<p>QR library did not load. Link: " + escapeHtml(link) + "</p>";
+    }
+  });
+  /* v0.8 concealed codes, separate and gated. They are not shown
+     on screen with the public labels, and they are not printed
+     with them either. The producer must tick the warning first,
+     then the codes appear in their own section, with their own
+     download and their own print run. */
+  lastConcealed = concealed || lastConcealed;
+  lastPackInfo = packInfo;
+  var section = document.getElementById("concealedSection");
+  section.style.display = "block";
+  section.innerHTML = '<div class="card"><h2 style="margin-top:0">Concealed codes, confidential, separate from the public labels</h2>'
+    + '<div class="concealedWarning"><p><strong>Warning. Anyone who can read a concealed code before the pack is opened can use it.</strong> These codes are single use: once a shopper checks one, it is spent. Never print them on the same sheet as the public QR, never show them on the same screen, never email the plain file, and never leave the sheet on a shared printer. Only the people who pack the product should ever see them.</p>'
+    + '<label style="font-weight:400"><input type="checkbox" id="concealedAck" style="width:auto"> I understand. These codes must stay separate from the public labels, and only the packing team sees them.</label>'
+    + '<p><button type="button" onclick="revealConcealed()">Show the concealed codes</button></p></div>'
+    + '<div id="concealedCodes" style="display:none"></div>'
+    + '<div id="concealedActions" style="display:none"><p><button type="button" onclick="downloadConcealedPlain()" class="secondary">Download concealed codes, plain JSON, confidential</button> <button type="button" onclick="downloadConcealedEncrypted()" class="secondary">Download concealed codes, encrypted with a passphrase</button> <button type="button" onclick="printConcealed()" class="secondary">Print concealed code slips, separate run</button></p><p class="small">The plain download is a separate file, clearly marked confidential, and it holds the codes. The encrypted download needs the passphrase you choose to open it again. The public record download holds only the code hashes, never the codes.</p></div>'
+    + '</div>';
+  out.scrollIntoView();
+}
+function revealConcealed() {
+  var ack = document.getElementById("concealedAck");
+  if (!ack || !ack.checked) { alert("Tick the warning first: concealed codes must stay separate from the public labels, and only the packing team sees them."); return; }
+  if (!lastConcealed || !lastConcealed.length) { alert("No concealed codes for this batch."); return; }
+  var box = document.getElementById("concealedCodes");
+  var packInfo = lastPackInfo || { label: "Box", placement: "Inside the pack, under a seal" };
+  box.innerHTML = '<div class="concealedWarning"><p><strong>CONFIDENTIAL, concealed codes for batch ' + escapeHtml(lastRecord && lastRecord.batch ? lastRecord.batch : "") + '.</strong> Do not share. Do not print with the public labels.</p></div><div class="labelGrid">' + lastConcealed.map(function (c) {
+    return '<div class="concealedSlip"><p>Serial: ' + escapeHtml(c.serial) + '<br><strong>Concealed code: ' + escapeHtml(c.concealedCode) + '</strong><br>Put it ' + escapeHtml((c.placement || packInfo.placement || "").toLowerCase()) + '.</p></div>';
+  }).join("") + '</div>';
+  box.style.display = "block";
+  document.getElementById("concealedActions").style.display = "block";
+}
+function printLabels() {
+  document.body.classList.remove("print-concealed");
+  document.body.classList.add("print-labels");
+  window.print();
+}
+function printConcealed() {
+  var ack = document.getElementById("concealedAck");
+  if (!ack || !ack.checked) { alert("Tick the warning first, then show the concealed codes, before printing them."); return; }
+  if (!lastConcealed || !lastConcealed.length) { alert("No concealed codes for this batch."); return; }
+  revealConcealed();
+  document.body.classList.remove("print-labels");
+  document.body.classList.add("print-concealed");
+  window.print();
+}
+function downloadConcealedPlain() {
+  if (!lastConcealed || !lastConcealed.length) { alert("No concealed codes for this batch."); return; }
+  var pack = {
+    warning: "CONFIDENTIAL. Concealed single use codes. Anyone who can read a code before the pack is opened can use it. Do not share this file. Do not print it with the public labels.",
+    batch: lastRecord && lastRecord.batch ? lastRecord.batch : "",
+    gtin: lastRecord && lastRecord.gtin ? lastRecord.gtin : "",
+    packType: lastPackInfo ? lastPackInfo.id : "",
+    codes: lastConcealed
+  };
+  var blob = new Blob([JSON.stringify(pack, null, 2)], { type: "application/json" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "trueorigin-concealed-codes-CONFIDENTIAL.json";
+  a.click();
+}
+async function downloadConcealedEncrypted() {
+  if (!lastConcealed || !lastConcealed.length) { alert("No concealed codes for this batch."); return; }
+  var passphrase = prompt("Choose a passphrase of at least 8 characters to encrypt the concealed codes. You will need it to open the file again.");
+  if (!passphrase) { return; }
+  try {
+    var pack = {
+      warning: "CONFIDENTIAL. Concealed single use codes, encrypted.",
+      batch: lastRecord && lastRecord.batch ? lastRecord.batch : "",
+      gtin: lastRecord && lastRecord.gtin ? lastRecord.gtin : "",
+      packType: lastPackInfo ? lastPackInfo.id : "",
+      codes: lastConcealed
+    };
+    var enc = await TrueOriginIdentity.encryptJsonWithPassphrase(pack, passphrase);
+    var blob = new Blob([JSON.stringify(enc, null, 2)], { type: "application/json" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "trueorigin-concealed-codes-CONFIDENTIAL.encrypted.json";
+    a.click();
+  } catch (e) {
+    alert("Encryption failed: " + (e && e.message ? e.message : "unknown error"));
+  }
+}
+function relayerStatusLine() {
+  var line = document.getElementById("relayerStatusLine");
+  if (!line) { return; }
+  if (!RELAYER_URL) {
+    line.textContent = "The relayer is not live yet. RELAYER_URL is empty in this page. The wallet path above still works. See docs/RELAYER.md to deploy the relayer free and set the URL.";
+  } else {
+    line.textContent = "Relayer set to " + RELAYER_URL + ". No wallet needed for the relayer path below.";
+  }
+}
+function relayerFormBody() {
+  var maker = document.getElementById("maker").value.trim();
+  var makerLocation = document.getElementById("makerLocation").value.trim();
+  var product = document.getElementById("product").value.trim();
+  var gtin = document.getElementById("gtin").value.trim();
+  var batch = document.getElementById("batch").value.trim();
+  var produced = document.getElementById("produced").value.trim();
+  var expiryText = document.getElementById("expiry").value.trim();
+  var labResult = document.getElementById("labResult").value.trim();
+  var companyPrefix = document.getElementById("companyPrefix").value.trim().toUpperCase();
+  var productPrefix = document.getElementById("productPrefix").value.trim().toUpperCase();
+  var count = parseInt(document.getElementById("count").value, 10) || 10;
+  var packType = document.getElementById("packType").value;
+  var email = document.getElementById("relayerEmail").value.trim();
+  var mode = document.getElementById("relayerMode").value;
+  if (!email || email.indexOf("@") < 0) { alert("Enter your company email in the relayer box first."); return null; }
+  if (!TrueOriginIdentity.validateGTIN(gtin)) { alert("GTIN check digit does not match. Try 09506000134352 for honey or 09506000134369 for olive oil."); return null; }
+  if (!/^[A-Z]{4}$/.test(companyPrefix) || !/^[A-Z]{4}$/.test(productPrefix)) { alert("Company prefix and product prefix must each be exactly 4 letters, A to Z."); return null; }
+  var expiry = Math.floor(Date.parse(expiryText) / 1000);
+  if (!expiry || expiry * 1000 <= Date.now()) { alert("Expiry date must be in the future. Use a date like 20 Nov 2028."); return null; }
+  if (count < 1 || count > 20) { alert("A batch is 1 to 20 units. The v0.4 contract reverts a batch over 20. Split a bigger run into groups of 20."); return null; }
+  return {
+    email: email,
+    makerName: maker,
+    makerLocation: makerLocation,
+    product: product,
+    gtin: gtin,
+    batch: batch,
+    produced: produced,
+    expiry: expiryText,
+    labResult: labResult,
+    companyPrefix: companyPrefix,
+    productPrefix: productPrefix,
+    packType: packType,
+    count: count,
+    mode: mode,
+    domain: email.split("@")[1] || ""
+  };
+}
+function relayerErrorText(res) {
+  var text = (res && res.detail) ? res.detail : ((res && res.error) ? res.error : "Unknown error");
+  if (res && res.error === "maker-not-verified") {
+    text += " Use the Submit verification through the relayer button with your evidence, then wait for a human reviewer and the owner to verify this maker. Test mode can try the flow now, but its products show Amber, never Green.";
+  }
+  if (res && res.error === "prefix-not-claimed") {
+    text += " Use the Claim my company prefix through the relayer button first, with your GS1 company prefix.";
+  }
+  if (res && res.error === "prefix-already-claimed") {
+    text += " If you are the real company, file a dispute with trademark and GS1 proof, and the owner will resolve it.";
+  }
+  if (res && res.error === "producer-not-approved") {
+    text += " A human reviewer must check this producer first, then the operator adds the domain to the relayer allowlist.";
+  }
+  return text;
+}
+async function createRelayerMaker() {
+  var box = document.getElementById("relayerStatus");
+  if (!RELAYER_URL) { box.innerHTML = '<p><strong>The relayer is not live yet.</strong> RELAYER_URL is empty in this page. See docs/RELAYER.md to deploy it free and set the URL.</p>'; return; }
+  var email = document.getElementById("relayerEmail").value.trim();
+  var name = document.getElementById("maker").value.trim();
+  var domain = email.split("@")[1] || "";
+  var companyPrefix = document.getElementById("companyPrefix").value.trim().toUpperCase();
+  var gs1Prefix = document.getElementById("gs1Prefix").value.trim();
+  var businessReg = document.getElementById("businessReg").value.trim();
+  if (!email || email.indexOf("@") < 0) { box.innerHTML = '<p><strong>Enter your company email first.</strong></p>'; return; }
+  box.innerHTML = '<p>Creating your relayer maker account. The relayer creates a maker wallet for you and registers it on chain…</p>';
+  try {
+    var res = await TrueOriginVerify.relayerRegisterMaker({ name: name, email: email, domain: domain, companyPrefix: companyPrefix, gs1Prefix: gs1Prefix, businessReg: businessReg });
+    if (!res.ok) { box.innerHTML = '<p><strong>Relayer maker account failed.</strong> ' + escapeHtml(relayerErrorText(res)) + '</p>'; return; }
+    window.lastRelayerMakerAddress = res.makerAddress;
+    box.innerHTML = '<p><strong>Relayer maker account ' + (res.alreadyRegistered ? 'already exists' : 'created') + '.</strong><br>Maker address: <span class="mono">' + escapeHtml(res.makerAddress) + '</span><br>Transaction: <a class="mono" href="' + escapeHtml(res.explorerUrl) + '">' + escapeHtml(res.txHash) + '</a><br><span class="small">' + escapeHtml(res.note || "") + '</span></p>';
+  } catch (e) {
+    box.innerHTML = '<p><strong>Relayer could not be reached.</strong> ' + escapeHtml(e && e.message ? e.message : "Check the relayer URL and your connection.") + '</p>';
+  }
+}
+async function buildRelayerEvidencePack() {
+  var legalName = document.getElementById("legalName").value.trim();
+  var businessReg = document.getElementById("businessReg").value.trim();
+  var gs1Prefix = document.getElementById("gs1Prefix").value.trim();
+  var domain = document.getElementById("domain").value.trim();
+  var email = document.getElementById("relayerEmail").value.trim();
+  if (!legalName || !businessReg || !gs1Prefix || !domain || !email) { throw new Error("Fill in legal name, business registration, GS1 company prefix, domain, and your company email first."); }
+  if (email.indexOf("@" + domain) < 0) { throw new Error("The company email must be from the company domain you entered."); }
+  var businessFile = document.getElementById("businessCertFile").files[0];
+  var gs1File = document.getElementById("gs1CertFile").files[0];
+  if (!businessFile || !gs1File) { throw new Error("Attach both certificate files, business certificate and GS1 certificate, first."); }
+  var businessHash = await sha256File(businessFile);
+  var gs1Hash = await sha256File(gs1File);
+  var pack = { legalName: legalName, businessReg: businessReg, gs1Prefix: gs1Prefix, domain: domain, email: email, businessCertificateSha256: businessHash, gs1CertificateSha256: gs1Hash, makerAddress: window.lastRelayerMakerAddress || "", submittedAt: new Date().toISOString() };
+  var evidenceHash = ethers.keccak256(ethers.toUtf8Bytes(JSON.stringify(pack)));
+  return { pack: pack, evidenceHash: evidenceHash, businessHash: businessHash, gs1Hash: gs1Hash };
+}
+async function submitVerificationViaRelayer() {
+  var box = document.getElementById("relayerStatus");
+  if (!RELAYER_URL) { box.innerHTML = '<p><strong>The relayer is not live yet.</strong> RELAYER_URL is empty in this page. See docs/RELAYER.md to deploy it free and set the URL.</p>'; return; }
+  try {
+    box.innerHTML = '<p>Hashing your certificate files in your browser and building the evidence pack…</p>';
+    var built = await buildRelayerEvidencePack();
+    var pack = built.pack;
+    window.lastEvidencePack = pack;
+    window.lastEvidenceHash = built.evidenceHash;
+    window.lastEvidenceBusinessHash = built.businessHash;
+    window.lastEvidenceGs1Hash = built.gs1Hash;
+    document.getElementById("evidencePack").innerHTML = '<p class="small">Evidence pack built. Evidence hash <span class="mono">' + escapeHtml(built.evidenceHash) + '</span><br>Only this hash goes on chain. <button type="button" onclick="downloadEvidencePack()">Download evidence pack as JSON</button></p>';
+    box.innerHTML = '<p>Submitting verification through the relayer…</p>';
+    var res = await TrueOriginVerify.relayerSubmitVerification({ email: pack.email, evidenceHash: built.evidenceHash, legalName: pack.legalName, businessReg: pack.businessReg, gs1Prefix: pack.gs1Prefix, domain: pack.domain });
+    if (!res.ok) { box.innerHTML = '<p><strong>Verification failed.</strong> ' + escapeHtml(relayerErrorText(res)) + '</p>'; return; }
+    box.innerHTML = '<p><strong>Verification submitted. You are now Pending, level 1.</strong><br>Transaction: <a class="mono" href="' + escapeHtml(res.explorerUrl) + '">' + escapeHtml(res.txHash) + '</a><br><span class="small">' + escapeHtml(res.note || "") + '</span></p>';
+  } catch (e) {
+    box.innerHTML = '<p><strong>Verification failed.</strong> ' + escapeHtml(e && e.message ? e.message : "Unknown error") + '</p>';
+  }
+}
+async function claimPrefixViaRelayer() {
+  var box = document.getElementById("relayerStatus");
+  if (!RELAYER_URL) { box.innerHTML = '<p><strong>The relayer is not live yet.</strong> RELAYER_URL is empty in this page. See docs/RELAYER.md to deploy it free and set the URL.</p>'; return; }
+  var email = document.getElementById("relayerEmail").value.trim();
+  var companyPrefix = document.getElementById("companyPrefix").value.trim().toUpperCase();
+  var gs1Prefix = document.getElementById("gs1Prefix").value.trim();
+  if (!email || email.indexOf("@") < 0) { box.innerHTML = '<p><strong>Enter your company email first.</strong></p>'; return; }
+  if (!/^[A-Z]{4}$/.test(companyPrefix) || !gs1Prefix) { box.innerHTML = '<p><strong>Fill in the company prefix and the GS1 company prefix first.</strong></p>'; return; }
+  box.innerHTML = '<p>Claiming company prefix ' + escapeHtml(companyPrefix) + ' through the relayer…</p>';
+  try {
+    var res = await TrueOriginVerify.relayerClaimPrefix({ email: email, companyPrefix: companyPrefix, gs1Prefix: gs1Prefix });
+    if (!res.ok) { box.innerHTML = '<p><strong>Prefix claim failed.</strong> ' + escapeHtml(relayerErrorText(res)) + '</p>'; return; }
+    box.innerHTML = '<p><strong>Company prefix ' + escapeHtml(companyPrefix) + ' claimed.</strong><br>Transaction: <a class="mono" href="' + escapeHtml(res.explorerUrl) + '">' + escapeHtml(res.txHash) + '</a><br><span class="small">' + escapeHtml(res.note || "") + '</span></p>';
+  } catch (e) {
+    box.innerHTML = '<p><strong>Relayer could not be reached.</strong> ' + escapeHtml(e && e.message ? e.message : "Check the relayer URL and your connection.") + '</p>';
+  }
+}
+async function registerViaRelayer() {
+  var status = document.getElementById("registerStatus");
+  if (!RELAYER_URL) {
+    status.innerHTML = '<p><strong>The relayer is not live yet.</strong> RELAYER_URL is empty in this page. Use the wallet path above, or see docs/RELAYER.md to deploy the relayer free and set the URL.</p>';
+    return;
+  }
+  var body = relayerFormBody();
+  if (!body) { return; }
+  try {
+    status.innerHTML = '<p>Registering ' + body.count + ' units through the relayer. No wallet needed, the relayer pays the test gas…</p>';
+    var res = await TrueOriginVerify.relayerRegisterBatch(body);
+    if (!res.ok) {
+      status.innerHTML = '<p><strong>Relayer registration failed.</strong> ' + escapeHtml(relayerErrorText(res)) + '</p>';
+      return;
+    }
+    var packInfo = TrueOriginIdentity.packTypeInfo(res.packType);
+    var productInfo = { name: body.product, maker: body.makerName, makerLocation: body.makerLocation, gtin: body.gtin, batch: body.batch, produced: body.produced, expiry: body.expiry, labResult: body.labResult, certificates: [] };
+    /* v0.8: the relayer record may carry the codes, so strip them
+       from the public record. The codes live in lastConcealed
+       only, as a separate confidential download. */
+    lastRecord = res.record || {};
+    if (lastRecord.concealedCodes) {
+      lastConcealed = lastRecord.concealedCodes;
+      delete lastRecord.concealedCodes;
+    } else {
+      lastConcealed = res.concealed || null;
+    }
+    lastPackInfo = packInfo;
+    lastTx = { hash: res.txHash, block: res.blockNumber, contract: res.contract };
+    status.innerHTML = '<p><strong>Registered on chain through the relayer.</strong> ' + res.serials.length + ' units, batch ' + escapeHtml(body.batch) + ', block ' + res.blockNumber + '.' + (res.testOnly ? ' <strong>Test only, products show Amber, never Green.</strong>' : '') + '<br>Transaction: <a class="mono" href="' + escapeHtml(res.explorerUrl) + '">' + escapeHtml(res.txHash) + '</a><br>Maker: <span class="mono">' + escapeHtml(res.makerAddress) + '</span>, level ' + res.makerLevel + '<br><span class="small">' + escapeHtml(res.note || "") + '</span></p>';
+    showLabels(productInfo, res.serials, res.concealed, packInfo, res.txHash, res.blockNumber);
+  } catch (e) {
+    status.innerHTML = '<p><strong>Relayer could not be reached.</strong> ' + escapeHtml(e && e.message ? e.message : "Check the relayer URL and your connection.") + '</p>';
+  }
+}
+/* v0.8 language. Auto detect from the browser language first,
+   the manual selector always wins, and the choice is saved in
+   this browser. English is the fallback when a translation is
+   missing. */
+async function changeLanguage(lang) {
+  if (!window.TrueOriginI18n) { return; }
+  await TrueOriginI18n.loadLanguage(lang);
+  TrueOriginI18n.setLanguage(lang);
+  TrueOriginI18n.applyToDocument();
+}
+async function initLanguage() {
+  if (!window.TrueOriginI18n) { return; }
+  var select = document.getElementById("languageSelect");
+  await TrueOriginI18n.initPageLanguage(select);
+}
+initLanguage();
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", relayerStatusLine);
+} else {
+  relayerStatusLine();
+}
 function downloadRecord() {
   if (!lastRecord) { alert("Generate and register labels first."); return; }
-  var blob = new Blob([JSON.stringify(lastRecord, null, 2)], { type: "application/json" });
+  /* v0.8: the public record never holds the concealed codes, only
+     their hashes. Strip them here too, in case a record from the
+     relayer still carries them. */
+  var pub = {};
+  var k = "";
+  for (k in lastRecord) { if (k !== "concealedCodes") { pub[k] = lastRecord[k]; } }
+  var blob = new Blob([JSON.stringify(pub, null, 2)], { type: "application/json" });
   var a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = "trueorigin-record.json";
   a.click();
+}
+/* v0.8 IPFS publish. The key is pasted by the producer, stored
+   only in this browser, and sent only to the provider chosen.
+   With no key the blocker says exactly what to do next, and the
+   record is kept locally instead. See docs/IPFS.md. */
+async function publishRecordToIpfs() {
+  var box = document.getElementById("ipfsStatus");
+  if (!lastRecord) { box.innerHTML = '<p><strong>Register a batch first.</strong> There is no record to publish yet.</p>'; return; }
+  if (!window.TrueOriginIpfs) { box.innerHTML = '<p><strong>IPFS code did not load.</strong> Check the page scripts and refresh.</p>'; return; }
+  var provider = document.getElementById("ipfsProvider").value;
+  var key = document.getElementById("ipfsKey").value.trim();
+  if (key) {
+    try { localStorage.setItem(provider === "pinata" ? "trueorigin_pinata_jwt" : "trueorigin_web3storage_token", key); } catch (e) { /* storage blocked, the key is used for this call only */ }
+  }
+  box.innerHTML = '<p>Publishing the birth record to IPFS…</p>';
+  var opts = { provider: provider };
+  if (provider === "pinata") { opts.pinataJwt = key; }
+  else { opts.web3storageToken = key; }
+  var res = await TrueOriginIpfs.publishBirthRecord(lastRecord, opts);
+  if (!res.ok) {
+    var saved = TrueOriginIpfs.saveLocalFallback(lastRecord);
+    box.innerHTML = '<p><strong>IPFS publish blocked: ' + escapeHtml(res.detail || res.error) + '</strong></p><p class="small">Next step: ' + (res.error === "ipfs-no-key"
+      ? 'create a free Pinata account, make a JWT in API Keys, paste it in the key box above, and press Publish again. Exact steps are in docs/IPFS.md. No account was created by this page.'
+      : 'check the key and your connection, then press Publish again.') + (saved ? ' The record is kept in this browser under ' + escapeHtml(saved) + ' until it is published.' : '') + '</p>';
+    return;
+  }
+  lastIpfsCid = res.cid;
+  lastRecord.ipfsCid = res.cid;
+  box.innerHTML = '<p><strong>Published to IPFS.</strong><br>CID: <span class="mono">' + escapeHtml(res.cid) + '</span><br>Gateway: <a href="' + escapeHtml(res.gatewayUrl) + '">' + escapeHtml(res.gatewayUrl) + '</a><br>Provider: ' + escapeHtml(res.provider) + '. Shoppers can now fetch the record by CID, and the scan page checks its hash against the chain.</p><p class="small">Next, store the CID on chain as a journey event, so the scan page finds it without a link.</p>';
+}
+/* v0.8 store the CID on chain as a journey event on the first
+   serial of the batch. Costs gas, wallet path only, one small
+   transaction. The scan page reads journey events and fetches the
+   record by the CID it finds there. */
+async function storeCidOnChain() {
+  var box = document.getElementById("ipfsStatus");
+  if (!lastIpfsCid) { box.innerHTML = '<p><strong>Publish the record to IPFS first.</strong> There is no CID to store yet.</p>'; return; }
+  if (!connectedContract || !lastRecord || !lastRecord.serials || !lastRecord.serials.length) { box.innerHTML = '<p><strong>Connect your wallet and register a batch first.</strong> Storing the CID needs the wallet that registered the batch.</p>'; return; }
+  box.innerHTML = '<p>Storing the CID on chain as a journey event. Confirm in your wallet…</p>';
+  try {
+    var tx = await connectedContract.addEvent(lastRecord.gtin, lastRecord.serials[0], "IPFS record", "Birth record published to IPFS", "TrueOrigin producer page", new Date().toISOString().slice(0, 10), "ipfs://" + lastIpfsCid);
+    var receipt = await tx.wait();
+    box.innerHTML = '<p><strong>CID stored on chain.</strong> Journey event on serial ' + escapeHtml(lastRecord.serials[0]) + ', block ' + receipt.blockNumber + ', tx <a class="mono" href="' + CHAIN.explorer + '/tx/' + tx.hash + '">' + escapeHtml(tx.hash) + '</a>. The scan page will fetch the record by this CID.</p>';
+  } catch (e) {
+    box.innerHTML = '<p><strong>Storing the CID failed.</strong> ' + escapeHtml(e && e.message ? e.message : "Unknown error") + '</p>';
+  }
+}
+function addSeller() {
+  var box = document.getElementById("sellerStatus");
+  var maker = document.getElementById("maker").value.trim();
+  var name = document.getElementById("sellerName").value.trim();
+  var place = document.getElementById("sellerPlace").value.trim();
+  var res = TrueOriginVerify.addAuthorisedSeller(maker, name, place);
+  if (!res.ok) { box.innerHTML = '<p><strong>' + escapeHtml(res.error) + '</strong></p>'; return; }
+  box.innerHTML = '<p><strong>Authorised seller added.</strong> ' + escapeHtml(name) + ', ' + escapeHtml(place) + '. Shoppers scanning from that place will see the shop is on your list.</p>';
 }
 </script>
 </body>
