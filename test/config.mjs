@@ -47,14 +47,11 @@ test("config.js agrees with VERSION.json and deployments/amoy.json", () => {
   assert.equal(config.version, version.version);
   assert.ok(Array.isArray(config.rpcs) && config.rpcs.length >= 1);
   assert.ok(Array.isArray(config.abi) && config.abi.length > 0);
-  assert.ok(Array.isArray(config.viewsAbi) && config.viewsAbi.length > 0);
 });
 
 test("config ABI holds the functions the pages and relayer call", () => {
   const config = readConfigJs();
-  // v0.8: writes live on the registry ABI, reads live on the views
-  // ABI, so the functions the pages and relayer call span both.
-  const functions = [...(config.abi || []), ...(config.viewsAbi || [])]
+  const functions = config.abi
     .filter((e) => e.type === "function")
     .map((e) => e.name);
   for (const name of [
@@ -90,10 +87,19 @@ test("config ABI matches the compiled artifact when the artifact exists", () => 
   }
   const artifact = readJson("../build/ProductRegistry.json");
   const config = readConfigJs();
-  assert.deepEqual(config.abi, artifact.abi);
+  // v0.8: the views live in ProductRegistryViews, so the config
+  // ABI is the union of the registry and the views artifacts.
   const viewsPath = new URL("../build/ProductRegistryViews.json", import.meta.url);
-  if (existsSync(viewsPath)) {
-    const viewsArtifact = readJson("../build/ProductRegistryViews.json");
-    assert.deepEqual(config.viewsAbi, viewsArtifact.abi);
+  const views = existsSync(viewsPath) ? readJson("../build/ProductRegistryViews.json") : { abi: [] };
+  const signatureOf = (e) => `${e.type}:${e.name || ""}:${(e.inputs || []).map((i) => i.type).join(",")}`;
+  const seen = new Set(artifact.abi.map(signatureOf));
+  const union = [...artifact.abi];
+  for (const entry of views.abi) {
+    if (!seen.has(signatureOf(entry))) {
+      seen.add(signatureOf(entry));
+      union.push(entry);
+    }
   }
+  assert.deepEqual(config.abi, union);
+  assert.deepEqual(config.viewsAbi, views.abi);
 });
