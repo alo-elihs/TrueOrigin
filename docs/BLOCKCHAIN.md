@@ -1,7 +1,7 @@
-# TrueOrigin on chain, v0.4 verified makers, Polygon Amoy
+# TrueOrigin on chain, v0.8 verified makers, Polygon Amoy
 
-v0.4 is deployed live on Amoy. The live
-contract is v0.4, at `0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9`.
+v0.8 is deployed live on Amoy. The live
+contract is v0.8, at `0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7`, with reads on the views contract at `0x18e018F13884f6eaaE01ac2b44ac3e2affffEfF1` and the version directory at `0x18AAC3dD7f1b4703042AEE002660dFE989ccfA34`.
 See "Live deployment, v0.4" below, and "v0.4 verified maker system"
 for what v0.4 changes.
 
@@ -10,7 +10,7 @@ TrueOrigin v0.4 is LIVE, not demo. Any producer can register as a maker, registe
 ## v0.5 pack types, two step scan, zero cost
 
 v0.5 changes the producer and scan pages only, no new contract.
-The live contract stays v0.4. Pack types: Box, concealed code
+The live contract is v0.8. Pack types: Box, concealed code
 inside the pack under a seal; Bottle cap, concealed code under
 the cap, for water, soft drinks and other single exposed
 products; Label scratch, concealed code on the label under a
