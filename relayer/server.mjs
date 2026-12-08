@@ -192,7 +192,7 @@ export async function startRelayerServer(options) {
       console.log(`TrueOrigin relayer v0.8 listening on http://localhost:${port}`);
       console.log(`Chain: Polygon Amoy, contract ${chain.contractAddress}`);
       console.log(`Relayer wallet: ${chain.relayerAddress}`);
-      console.log(`Approved domains: ${approvedDomains.length ? approvedDomains.join(", ") : "(none, batches will be refused)"}`);
+      console.log(`Approved domains: automatic, v0.8.1${approvedDomains.length ? ` (extra list: ${approvedDomains.join(", ")})` : " (no extra list, empty refuses nothing)"}`);
       console.log(`Allowed origins: ${allowedOrigins.join(", ")}`);
       console.log(`Daily spend cap: ${relayer.config.dailySpendCapPol} POL`);
       if (!storeKey) {
