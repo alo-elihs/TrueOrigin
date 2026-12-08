@@ -142,6 +142,10 @@ export default {
         // v0.8-verify: server side secrets only, see the header
         // comment above. Never in the browser or in GitHub.
         companiesHouseKey: env.COMPANIES_HOUSE_KEY || undefined,
+        // v0.9.1: free OpenCorporates token, server side only.
+        // Without it the OpenCorporates path is manual, never a
+        // pass. A free token is at opencorporates.com/api_accounts/new.
+        openCorporatesToken: env.OPENCORPORATES_API_TOKEN || undefined,
         operatorKey: env.RELAYER_OPERATOR_KEY || undefined,
       });
       const url = new URL(request.url);
