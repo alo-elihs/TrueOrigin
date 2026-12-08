@@ -12,9 +12,9 @@ import { canonicalBirthJson } from "../scripts/canonical.mjs";
 const deployment = JSON.parse(
   readFileSync(new URL("../deployments/amoy.json", import.meta.url), "utf8")
 );
-const artifact = JSON.parse(
-  readFileSync(new URL("../build/ProductRegistry.json", import.meta.url), "utf8")
-);
+// The live contract is v0.4: use its pinned ABI, not the v0.8
+// build artifact, whose read functions moved to the views contract.
+import { V04_ABI } from "./v04-abi.mjs";
 const liveTest = JSON.parse(
   readFileSync(new URL("../deployments/live-test.json", import.meta.url), "utf8")
 );
@@ -41,7 +41,7 @@ async function connect() {
 test("v0.4 contract is live and the deployer is registered as a verified maker", async () => {
   const connected = await connect();
   if (!connected) return;
-  const contract = new ethers.Contract(CONTRACT, artifact.abi, connected.provider);
+  const contract = new ethers.Contract(CONTRACT, V04_ABI, connected.provider);
   const info = await contract.makerInfo(deployment.deployer);
   assert.equal(info[0], true, "deployer is approved");
   assert.equal(info[1], true, "deployer is verified via addMaker");
@@ -54,7 +54,7 @@ test("v0.4 contract is live and the deployer is registered as a verified maker",
 test("v0.3 live batch serials are not on the v0.4 contract", async () => {
   const connected = await connect();
   if (!connected) return;
-  const contract = new ethers.Contract(CONTRACT, artifact.abi, connected.provider);
+  const contract = new ethers.Contract(CONTRACT, V04_ABI, connected.provider);
   for (const serial of liveTest.serials) {
     const used = await contract.isSerialUsed(liveTest.gtin, serial);
     assert.equal(used[0], false, `${serial} was registered on v0.3, not on v0.4`);
@@ -64,7 +64,7 @@ test("v0.3 live batch serials are not on the v0.4 contract", async () => {
 test("v0.2 demo serials are not on the v0.4 contract", async () => {
   const connected = await connect();
   if (!connected) return;
-  const contract = new ethers.Contract(CONTRACT, artifact.abi, connected.provider);
+  const contract = new ethers.Contract(CONTRACT, V04_ABI, connected.provider);
   const used = await contract.isSerialUsed("09506000134352", "HON2026A001");
   assert.equal(used[0], false, "HON2026A001 was registered on v0.2, not on v0.4");
 });
