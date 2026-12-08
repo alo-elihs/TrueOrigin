@@ -31,6 +31,7 @@ import {
   generateStoreKeyHex,
 } from "../relayer/store-crypto.mjs";
 import { startRelayerServer } from "../relayer/server.mjs";
+import { attestationMessage } from "../verification/labs.mjs";
 import "../core/identity.js";
 
 const Identity = globalThis.TrueOriginIdentity;
@@ -170,6 +171,10 @@ function makeRelayer(config = {}) {
     approvedDomains: APPROVED,
     dailySpendCapPol: config.dailySpendCapPol,
     allowedOrigins: config.allowedOrigins,
+    // v0.8-verify: injected check lookups, so tests never touch
+    // the network, and the operator key for the review queue.
+    checksOverrides: config.checksOverrides,
+    operatorKey: config.operatorKey,
   });
   return { chain, relayer };
 }
@@ -962,4 +967,198 @@ test("daily spend cap rejects a new batch, warns past 80 percent, and health rep
   assert.match(second.json.detail, /Daily spend cap hit/);
   assert.equal(chain.state.batchCalls.length, 1, "the capped batch was never registered");
   assert.equal(chain.state.fundCalls.length, 2, "the capped batch was never funded");
+});
+
+// ------------------------------------------------------- v0.8-verify:
+// automatic checks, review queue, lab registry, free ID path.
+// No network: every lookup is injected through checksOverrides.
+
+import { generateFallbackGtin } from "../verification/checks.mjs";
+
+const OPERATOR_KEY = "test-operator-key";
+
+async function setupLiveMaker(relayer, chain, { name, email, domain, companyPrefix, gs1Prefix, businessReg, country }) {
+  const wallet = ethers.Wallet.createRandom();
+  const authSignature = await wallet.signMessage(authBindMessage(email.toLowerCase(), wallet.address));
+  const body = { name, email, domain, companyPrefix, authAddress: wallet.address, authSignature };
+  if (gs1Prefix) body.gs1Prefix = gs1Prefix;
+  if (businessReg) body.businessReg = businessReg;
+  if (country) body.country = country;
+  const res = await call(relayer, "POST", "/register-maker", body);
+  assert.equal(res.status, 200, JSON.stringify(res.json));
+  const makerAddress = res.json.makerAddress;
+  chain.setLevel(makerAddress, 2);
+  const claimBody = { email, companyPrefix };
+  if (gs1Prefix) claimBody.gs1Prefix = gs1Prefix;
+  const claimed = await authed(relayer, "/claim-prefix", claimBody, wallet, email);
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.json));
+  return { wallet, makerAddress, claimed };
+}
+
+const PASS_OVERRIDES = {
+  gs1Lookup: async () => ({ found: true, companyName: "Sunrise Bee Farm" }),
+  registryLookup: async () => ({ company_number: "12345678", company_name: "Sunrise Bee Farm Ltd", company_status: "active" }),
+  txtRecords: ['"trueorigin-verify=TO-TESTTOKEN"'],
+};
+
+test("v0.8-verify: a Live batch runs the automatic checks and returns the verification result", async () => {
+  const { relayer, chain } = makeRelayer({ checksOverrides: PASS_OVERRIDES });
+  const { wallet } = await setupLiveMaker(relayer, chain, {
+    name: "Sunrise Bee Farm", email: "checks@sunrisebee.example", domain: "sunrisebee.example",
+    companyPrefix: "SUNR", gs1Prefix: "9506000", businessReg: "12345678", country: "GB",
+  });
+  const live = await authed(relayer, "/register-batch", batchBody("checks@sunrisebee.example", { domainToken: "TO-TESTTOKEN" }), wallet, "checks@sunrisebee.example");
+  assert.equal(live.status, 200, JSON.stringify(live.json));
+  assert.equal(live.json.verdict, "Green");
+  assert.equal(live.json.verification.verificationPath, "gs1");
+  assert.equal(live.json.verification.recommendation, "Verified");
+  assert.equal(live.json.verification.humanReviewRequired, true, "trademark is manual, so a human still looks");
+  assert.deepEqual(live.json.verification.checks.map((c) => c.result), ["pass", "pass", "pass", "manual"]);
+  assert.equal(chain.state.batchCalls.length, 1);
+});
+
+test("v0.8-verify: a Live batch is rejected when an automatic check fails, and the failure is recorded in the review queue", async () => {
+  const overrides = {
+    ...PASS_OVERRIDES,
+    registryLookup: async () => ({ company_number: "12345678", company_name: "Sunrise Bee Farm Ltd", company_status: "dissolved" }),
+  };
+  const { relayer, chain } = makeRelayer({ checksOverrides: overrides, operatorKey: OPERATOR_KEY });
+  const { wallet } = await setupLiveMaker(relayer, chain, {
+    name: "Sunrise Bee Farm", email: "dissolved@sunrisebee.example", domain: "sunrisebee.example",
+    companyPrefix: "SUNR", gs1Prefix: "9506000", businessReg: "12345678", country: "GB",
+  });
+  const live = await authed(relayer, "/register-batch", batchBody("dissolved@sunrisebee.example", { domainToken: "TO-TESTTOKEN" }), wallet, "dissolved@sunrisebee.example");
+  assert.equal(live.status, 403);
+  assert.equal(live.json.error, "verification-check-failed");
+  assert.match(live.json.detail, /dissolved/);
+  assert.equal(chain.state.batchCalls.length, 0, "a failed check must not register a batch");
+  const queue = await call(relayer, "POST", "/review-queue", { operatorKey: OPERATOR_KEY });
+  assert.equal(queue.status, 200, JSON.stringify(queue.json));
+  assert.equal(queue.json.open, 1);
+  assert.equal(queue.json.entries[0].type, "verification-failed");
+  assert.equal(queue.json.entries[0].recommendation, "Unverified");
+  assert.equal(queue.json.entries[0].status, "open");
+});
+
+test("v0.8-verify: a Live batch with manual checks is allowed for a Verified maker, and the manual checks are recorded in the review queue", async () => {
+  const { relayer, chain } = makeRelayer({ operatorKey: OPERATOR_KEY });
+  const { wallet } = await setupLiveMaker(relayer, chain, {
+    name: "Sunrise Bee Farm", email: "manual@sunrisebee.example", domain: "sunrisebee.example",
+    companyPrefix: "SUNR", gs1Prefix: "9506000", businessReg: "12345678", country: "GB",
+  });
+  const live = await authed(relayer, "/register-batch", batchBody("manual@sunrisebee.example"), wallet, "manual@sunrisebee.example");
+  assert.equal(live.status, 200, JSON.stringify(live.json));
+  assert.equal(live.json.verdict, "Green");
+  assert.equal(live.json.verification.humanReviewRequired, true);
+  assert.ok(live.json.verification.checks.every((c) => c.result === "manual"), "no lookup was injected, so every check is manual");
+  const queue = await call(relayer, "POST", "/review-queue", { operatorKey: OPERATOR_KEY });
+  assert.equal(queue.json.open, 1);
+  assert.equal(queue.json.entries[0].type, "verification-manual");
+});
+
+test("v0.8-verify: the review queue is operator only, and a decision is recorded with the on chain next step", async () => {
+  const { relayer } = makeRelayer({ operatorKey: OPERATOR_KEY });
+  const noKey = await call(relayer, "POST", "/review-queue", {});
+  assert.equal(noKey.status, 401);
+  assert.equal(noKey.json.error, "operator-auth-failed");
+  const { relayer: openRelayer } = makeRelayer();
+  const unconfigured = await call(openRelayer, "POST", "/review-queue", { operatorKey: "anything" });
+  assert.equal(unconfigured.status, 503);
+  assert.equal(unconfigured.json.error, "operator-key-not-configured");
+  // Seed one entry through a failed check, then decide it.
+  const overrides = {
+    ...PASS_OVERRIDES,
+    registryLookup: async () => ({ company_number: "12345678", company_name: "Sunrise Bee Farm Ltd", company_status: "dissolved" }),
+  };
+  const seeded = makeRelayer({ checksOverrides: overrides, operatorKey: OPERATOR_KEY });
+  const { wallet } = await setupLiveMaker(seeded.relayer, seeded.chain, {
+    name: "Sunrise Bee Farm", email: "queue@sunrisebee.example", domain: "sunrisebee.example",
+    companyPrefix: "SUNR", gs1Prefix: "9506000", businessReg: "12345678", country: "GB",
+  });
+  await authed(seeded.relayer, "/register-batch", batchBody("queue@sunrisebee.example", { domainToken: "TO-TESTTOKEN" }), wallet, "queue@sunrisebee.example");
+  const queue = await call(seeded.relayer, "POST", "/review-queue", { operatorKey: OPERATOR_KEY });
+  const id = queue.json.entries[0].id;
+  const badDecision = await call(seeded.relayer, "POST", "/review-decision", { operatorKey: OPERATOR_KEY, id, decision: "maybe", note: "x" });
+  assert.equal(badDecision.status, 400);
+  const decided = await call(seeded.relayer, "POST", "/review-decision", { operatorKey: OPERATOR_KEY, id, decision: "reject", note: "Companies House lists this company as dissolved." });
+  assert.equal(decided.status, 200, JSON.stringify(decided.json));
+  assert.equal(decided.json.entry.status, "rejected");
+  assert.equal(decided.json.entry.decision, "reject");
+  assert.match(decided.json.nextStep, /unverifyMaker|deactivateMaker/);
+  const after = await call(seeded.relayer, "POST", "/review-queue", { operatorKey: OPERATOR_KEY });
+  assert.equal(after.json.open, 0);
+});
+
+test("v0.8-verify: a deactivated maker is recorded in the review queue and can be reinstated by decision", async () => {
+  const { relayer, chain } = makeRelayer({ operatorKey: OPERATOR_KEY });
+  const { wallet, makerAddress } = await setupLiveMaker(relayer, chain, {
+    name: "Sunrise Bee Farm", email: "deactivated@sunrisebee.example", domain: "sunrisebee.example",
+    companyPrefix: "SUNR", gs1Prefix: "9506000", businessReg: "12345678", country: "GB",
+  });
+  chain.state.makers.get(makerAddress).deactivated = true;
+  const live = await authed(relayer, "/register-batch", batchBody("deactivated@sunrisebee.example"), wallet, "deactivated@sunrisebee.example");
+  assert.equal(live.status, 403);
+  assert.equal(live.json.error, "maker-deactivated");
+  const queue = await call(relayer, "POST", "/review-queue", { operatorKey: OPERATOR_KEY });
+  assert.equal(queue.json.open, 1);
+  assert.equal(queue.json.entries[0].type, "maker-deactivated");
+  const decided = await call(relayer, "POST", "/review-decision", { operatorKey: OPERATOR_KEY, id: queue.json.entries[0].id, decision: "reinstate", note: "Appeal upheld with new evidence." });
+  assert.equal(decided.status, 200);
+  assert.equal(decided.json.entry.status, "reinstated");
+  assert.match(decided.json.nextStep, /reactivateMaker/);
+  assert.match(decided.json.nextStep, /verifyMaker/);
+});
+
+test("v0.8-verify: a bad lab attestation rejects a Live batch, and a good one passes", async () => {
+  const { relayer, chain } = makeRelayer({ checksOverrides: PASS_OVERRIDES, operatorKey: OPERATOR_KEY });
+  const { wallet, makerAddress } = await setupLiveMaker(relayer, chain, {
+    name: "Sunrise Bee Farm", email: "lab@sunrisebee.example", domain: "sunrisebee.example",
+    companyPrefix: "SUNR", gs1Prefix: "9506000", businessReg: "12345678", country: "GB",
+  });
+  const bad = await authed(relayer, "/register-batch", batchBody("lab@sunrisebee.example", { domainToken: "TO-TESTTOKEN", labId: "lab-unknown", labSignature: "0x" + "00".repeat(65) }), wallet, "lab@sunrisebee.example");
+  assert.equal(bad.status, 403);
+  assert.equal(bad.json.error, "lab-attestation-invalid");
+  assert.equal(chain.state.batchCalls.length, 0);
+  // Register a real lab, operator only, then sign with its key.
+  const labWallet = ethers.Wallet.createRandom();
+  const added = await call(relayer, "POST", "/register-lab", {
+    operatorKey: OPERATOR_KEY,
+    id: "lab-sunrise",
+    name: "Sunrise Testing Laboratory",
+    country: "NG",
+    accreditationBody: "ISO/IEC 17025",
+    accreditationNumber: "LAB-001",
+    publicKey: labWallet.address,
+  });
+  assert.equal(added.status, 200, JSON.stringify(added.json));
+  const signature = await labWallet.signMessage(attestationMessage({ makerAddress, labId: "lab-sunrise" }));
+  const good = await authed(relayer, "/register-batch", batchBody("lab@sunrisebee.example", { domainToken: "TO-TESTTOKEN", labId: "lab-sunrise", labSignature: signature }), wallet, "lab@sunrisebee.example");
+  assert.equal(good.status, 200, JSON.stringify(good.json));
+  assert.equal(good.json.verification.labAttestation.verified, true);
+  assert.equal(good.json.verification.labAttestation.labName, "Sunrise Testing Laboratory");
+  // A signature for a different maker does not verify.
+  const otherMaker = ethers.Wallet.createRandom().address;
+  const wrongMaker = await labWallet.signMessage(attestationMessage({ makerAddress: otherMaker, labId: "lab-sunrise" }));
+  const wrong = await authed(relayer, "/register-batch", batchBody("lab@sunrisebee.example", { domainToken: "TO-TESTTOKEN", labId: "lab-sunrise", labSignature: wrongMaker }), wallet, "lab@sunrisebee.example");
+  assert.equal(wrong.status, 403);
+  assert.equal(wrong.json.error, "lab-attestation-invalid");
+});
+
+test("v0.8-verify: a producer without GS1 uses the free TrueOrigin ID path on a Live batch", async () => {
+  const { relayer, chain } = makeRelayer({ operatorKey: OPERATOR_KEY });
+  const fallbackGtin = generateFallbackGtin({ companyName: "Sunrise Bee Farm", businessNumber: "RC123456", country: "NG" });
+  assert.ok(fallbackGtin.startsWith("02"), "fallback GTIN is in the GS1 02 restricted range");
+  const { wallet, claimed } = await setupLiveMaker(relayer, chain, {
+    name: "Sunrise Bee Farm", email: "free@sunrisebee.example", domain: "sunrisebee.example",
+    companyPrefix: "SUNR", businessReg: "RC123456", country: "NG",
+  });
+  assert.equal(claimed.json.verificationPath, "trueorigin-free-id");
+  assert.equal(claimed.json.fallbackGtin, fallbackGtin);
+  const live = await authed(relayer, "/register-batch", batchBody("free@sunrisebee.example", { gtin: fallbackGtin }), wallet, "free@sunrisebee.example");
+  assert.equal(live.status, 200, JSON.stringify(live.json));
+  assert.equal(live.json.verdict, "Green");
+  assert.equal(live.json.verification.verificationPath, "trueorigin-free-id");
+  assert.equal(live.json.verification.fallbackGtin, fallbackGtin);
+  assert.equal(live.json.verification.checks[0].check, "fallback");
+  assert.equal(live.json.verification.checks[0].result, "pass");
 });
