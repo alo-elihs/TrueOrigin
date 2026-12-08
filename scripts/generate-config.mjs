@@ -30,6 +30,12 @@ const readJson = (path) =>
 
 const version = readJson("VERSION.json");
 const artifact = readJson("build/ProductRegistry.json");
+// v0.8: reads live on a second contract, ProductRegistryViews, so the
+// config carries its ABI too. `abi` stays the registry ABI on its own
+// (writes plus the small reads writes need); `viewsAbi` is the read
+// only contract. Pages and the relayer call read functions through
+// the views contract and writes through the registry contract.
+const viewsArtifact = readJson("build/ProductRegistryViews.json");
 
 const config = {
   version: version.version,
@@ -47,13 +53,16 @@ const config = {
   auditStatus: version.auditStatus,
   liveSiteVersion: version.liveSiteVersion,
   abi: artifact.abi,
+  viewsAbi: viewsArtifact.abi,
 };
 
 const rendered =
   "// TrueOrigin config, GENERATED. Do not edit by hand.\n" +
   "// Regenerate with: node scripts/generate-config.mjs\n" +
   "// Source of truth: VERSION.json (address, chain, relayer URL)\n" +
-  "// plus build/ProductRegistry.json (ABI, from `npm run compile`).\n" +
+  "// plus build/ProductRegistry.json (registry ABI) and\n" +
+  "// build/ProductRegistryViews.json (views ABI), both from\n" +
+  "// `npm run compile`.\n" +
   "// Pages should read window.TrueOriginConfig instead of keeping\n" +
   "// their own copy of the address and ABI. See the header of\n" +
   "// scripts/generate-config.mjs for the copies still to rewire.\n" +
@@ -71,6 +80,6 @@ if (process.argv.includes("--check")) {
 } else {
   writeFileSync(new URL("config.js", root), rendered);
   console.log(
-    `Wrote config.js: contract ${config.contract}, chain ${config.chainId}, ABI entries ${config.abi.length}.`
+    `Wrote config.js: contract ${config.contract}, chain ${config.chainId}, ABI entries ${config.abi.length}, views ABI entries ${config.viewsAbi.length}.`
   );
 }
