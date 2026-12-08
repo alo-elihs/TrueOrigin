@@ -7,14 +7,16 @@
 // scripts/generate-config.mjs for the copies still to rewire.
 window.TrueOriginConfig = {
   "version": "0.8.0",
-  "versionStatus": "in progress",
-  "contractVersion": "0.4",
+  "versionStatus": "live",
+  "contractVersion": "0.8",
   "contractName": "ProductRegistry",
-  "contract": "0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9",
+  "contract": "0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7",
+  "viewsContract": "0x18e018F13884f6eaaE01ac2b44ac3e2affffEfF1",
+  "directoryContract": "0x18AAC3dD7f1b4703042AEE002660dFE989ccfA34",
   "chainId": 80002,
   "chain": "Polygon Amoy",
   "mainnetChainId": 137,
-  "explorer": "https://amoy.polygonscan.com/address/0x98d1A32A550dFA85584F537dF4b60a1bB88c01d9",
+  "explorer": "https://amoy.polygonscan.com/address/0xaFF5F745F14B41503DeD190e506CCBc8428bD1C7",
   "rpcs": [
     "https://polygon-amoy-bor-rpc.publicnode.com",
     "https://rpc-amoy.polygon.technology"
@@ -22,7 +24,7 @@ window.TrueOriginConfig = {
   "relayerUrl": "",
   "relayerStatus": "built in v0.6, not deployed",
   "auditStatus": "unaudited",
-  "liveSiteVersion": "0.4",
+  "liveSiteVersion": "0.8",
   "abi": [
     {
       "inputs": [],
