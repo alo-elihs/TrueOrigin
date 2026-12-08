@@ -125,6 +125,8 @@
 import { ethers } from "ethers";
 import "../core/identity.js";
 import { canonicalBirthJson } from "../scripts/canonical.mjs";
+import { runAllChecks, runFallbackChecks, generateFallbackGtin } from "../verification/checks.mjs";
+import { verifyLabAttestation, registerLab, getLab, listLabs, LAB_REGISTRY } from "../verification/labs.mjs";
 
 const Identity = globalThis.TrueOriginIdentity;
 
@@ -246,6 +248,20 @@ export function createStore() {
     // Active auth challenges, v0.8: email -> { nonce, message,
     //   expiresAt (unix ms), authAddress }. Single use, 10 min.
     authNonces: new Map(),
+    // Review queue, v0.8-verify: plain objects, newest last.
+    // { id, type, makerAddress, email, evidenceHash, checks,
+    //   recommendation, status, note, createdAt, decidedAt }.
+    // Types: verification-manual, verification-failed,
+    // maker-deactivated. Status: open, approved, rejected,
+    // reinstated. Decisions are recorded here; the on chain
+    // verify, unverify, deactivate, and reactivate calls are
+    // owner actions, see docs/REVIEW.md.
+    reviewQueue: [],
+    // Lab registry entries, v0.8-verify: lab id -> lab record,
+    // synced into verification/labs.mjs on startup, so the
+    // registry survives a restart. Labs are added only by the
+    // operator with /register-lab, after checking accreditation.
+    labs: new Map(),
     dirty: false,
   };
 }
@@ -265,6 +281,8 @@ export function serializeStore(store) {
     rateLimits,
     spend: store.spend || { day: "", wei: "0" },
     authNonces: Array.from(store.authNonces?.entries() || []),
+    reviewQueue: store.reviewQueue || [],
+    labs: Array.from(store.labs?.entries() || []),
   });
 }
 
@@ -281,6 +299,9 @@ export function deserializeStore(text) {
     ? { day: data.spend.day || "", wei: String(data.spend.wei || "0") }
     : { day: "", wei: "0" };
   store.authNonces = new Map(data.authNonces || []);
+  // v0.8-verify stores have none of these fields, they default empty.
+  store.reviewQueue = Array.isArray(data.reviewQueue) ? data.reviewQueue : [];
+  store.labs = new Map(data.labs || []);
   return store;
 }
 
@@ -362,6 +383,22 @@ export function createRelayer(config) {
   if (!store.rateLimits) store.rateLimits = new Map();
   if (!store.authNonces) store.authNonces = new Map();
   if (!store.spend) store.spend = { day: "", wei: "0" };
+  if (!Array.isArray(store.reviewQueue)) store.reviewQueue = [];
+  if (!store.labs) store.labs = new Map();
+  // v0.8-verify automatic checks. The Companies House key is a
+  // free API key, and it lives in the relayer server side secret
+  // store only, never in the browser or in GitHub. Without it the
+  // UK registry check is manual, never a pass. checksOverrides
+  // is for tests only: injected lookup functions, so tests never
+  // touch the network.
+  const companiesHouseKey = (config.companiesHouseKey || "").trim() || null;
+  const operatorKey = (config.operatorKey || "").trim() || null;
+  const checksOverrides = config.checksOverrides || {};
+  // Sync persisted labs into the lab registry, so a lab added
+  // with /register-lab survives a restart.
+  for (const entry of store.labs.values()) {
+    if (!getLab(entry.id)) LAB_REGISTRY.push({ ...entry });
+  }
   const markDirty = () => {
     store.dirty = true;
   };
@@ -540,7 +577,7 @@ export function createRelayer(config) {
     return null;
   }
 
-  async function createMaker(name, email, domain, companyPrefix, gs1Prefix, businessReg, authAddress) {
+  async function createMaker(name, email, domain, companyPrefix, gs1Prefix, businessReg, authAddress, country) {
     // Creates the custodial producer wallet, funds it, and
     // registers it as a maker on chain from that wallet.
     // Funding goes through the daily spend cap, and a hit
@@ -553,6 +590,7 @@ export function createRelayer(config) {
       name,
       email,
       domain,
+      country: String(country || "").trim().toUpperCase(),
       companyPrefix,
       gs1Prefix: gs1Prefix || "",
       businessReg: businessReg || "",
@@ -578,6 +616,7 @@ export function createRelayer(config) {
     const companyPrefix = String(body?.companyPrefix || "").trim().toUpperCase();
     const gs1Prefix = String(body?.gs1Prefix || "").trim();
     const businessReg = String(body?.businessReg || "").trim();
+    const country = String(body?.country || "").trim().toUpperCase();
     const authAddress = String(body?.authAddress || "").trim();
     const authSignature = String(body?.authSignature || "").trim();
     if (!name || name.length > 64) {
@@ -628,7 +667,7 @@ export function createRelayer(config) {
     }
     let made;
     try {
-      made = await createMaker(name, email, domain, companyPrefix, gs1Prefix, businessReg, authAddress || null);
+      made = await createMaker(name, email, domain, companyPrefix, gs1Prefix, businessReg, authAddress || null, country);
     } catch (e) {
       if (e?.code === "daily-spend-cap") return fail(429, "daily-spend-cap", e.message);
       return fail(502, "maker-registration-failed", e?.message || "Maker registration failed on chain.");
@@ -762,6 +801,13 @@ export function createRelayer(config) {
     // with domain and GS1 proof hashes. A prefix owned by
     // another maker is rejected by the contract and by the
     // relayer, and the real company must file a dispute instead.
+    // A producer without a GS1 licence can still claim, with
+    // the free TrueOrigin ID as proof: the fallback GTIN, in the
+    // GS1 02 restricted circulation range, derived from the
+    // maker identity, is filed as the proof identifier instead
+    // of a GS1 prefix, and the response says so plainly. The
+    // owner, when approving the claim, checks the fallback
+    // derivation, not a GS1 licence, for that claim.
     const email = String(body?.email || "").trim().toLowerCase();
     const companyPrefix = String(body?.companyPrefix || "").trim().toUpperCase();
     const gs1Prefix = String(body?.gs1Prefix || "").trim();
@@ -770,9 +816,6 @@ export function createRelayer(config) {
     }
     if (!PREFIX_RE.test(companyPrefix)) {
       return fail(400, "invalid-company-prefix", "Company prefix must be exactly 4 letters, A to Z.");
-    }
-    if (!gs1Prefix) {
-      return fail(400, "missing-gs1-prefix", "GS1 company prefix is required to claim a company prefix.");
     }
     const producer = store.producers.get(email);
     if (!producer) {
@@ -791,13 +834,21 @@ export function createRelayer(config) {
       return fail(409, "prefix-already-claimed", `Company prefix ${companyPrefix} is already owned by another maker. A second claim is rejected. File a dispute with /dispute-prefix, with trademark and GS1 proof, and the owner will resolve it.`);
     }
     const domainProofHash = ethers.keccak256(ethers.toUtf8Bytes(producer.domain + "|" + email));
-    const gs1ProofHash = ethers.keccak256(ethers.toUtf8Bytes(gs1Prefix + "|" + (producer.businessReg || "")));
+    // The proof identifier is the GS1 prefix when the producer
+    // has one, or the fallback GTIN when they do not. The
+    // fallback GTIN is derived from the maker identity, in the
+    // GS1 02 restricted circulation range, and it is not a GS1
+    // licence. The proof hash covers whichever identifier was
+    // used, so the owner can check it when approving the claim.
+    const proofIdentifier = gs1Prefix || producer.gs1Prefix || generateFallbackGtin({ companyName: producer.name, businessNumber: producer.businessReg || "", country: producer.country || "" });
+    const verificationPath = (gs1Prefix || producer.gs1Prefix) ? "gs1" : "trueorigin-free-id";
+    const gs1ProofHash = ethers.keccak256(ethers.toUtf8Bytes(proofIdentifier + "|" + (producer.businessReg || "")));
     let receipt;
     try {
       receipt = await chain.claimCompanyPrefix(
         producerWallet(producer),
         companyPrefix,
-        gs1Prefix,
+        proofIdentifier,
         domainProofHash,
         gs1ProofHash
       );
@@ -805,14 +856,18 @@ export function createRelayer(config) {
       return fail(502, "prefix-claim-failed", e?.message || "Prefix claim failed on chain.");
     }
     producer.companyPrefix = companyPrefix;
-    producer.gs1Prefix = gs1Prefix;
+    if (gs1Prefix || producer.gs1Prefix) producer.gs1Prefix = gs1Prefix || producer.gs1Prefix;
     store.dirty = true;
     return ok({
       txHash: receipt.hash,
       explorerUrl: explorerTx(receipt.hash),
       companyPrefix,
       owner: producer.address,
-      note: `Company prefix ${companyPrefix} claimed by this maker. A prefix is tied to the GS1 company prefix, the company domain, and the business registration, and a second claim for the same prefix is rejected.`,
+      verificationPath,
+      fallbackGtin: verificationPath === "trueorigin-free-id" ? proofIdentifier : null,
+      note: verificationPath === "trueorigin-free-id"
+        ? `Company prefix ${companyPrefix} claimed by this maker with the free TrueOrigin ID, fallback GTIN ${proofIdentifier}, not a GS1 licence. A prefix is tied to the company domain and the business registration, and a second claim for the same prefix is rejected.`
+        : `Company prefix ${companyPrefix} claimed by this maker. A prefix is tied to the GS1 company prefix, the company domain, and the business registration, and a second claim for the same prefix is rejected.`,
     });
   }
 
@@ -852,6 +907,96 @@ export function createRelayer(config) {
       companyPrefix,
       note: "Dispute filed on chain. Only the owner can resolve it. If the dispute is upheld, the prefix moves to this maker, and the squatter maker and every product they registered are deactivated, so their scans show Red.",
     });
+  }
+
+  // v0.8-verify automatic checks, wired into the relayer. Called
+  // before a Live batch, after the level and prefix gates. A check
+  // that fails rejects the batch, with the failing checks in the
+  // response. A check that is manual does not block a maker a human
+  // already verified, but it is recorded in the review queue for a
+  // human to look at, and it is returned in the response, so the
+  // producer sees exactly what still needs a human. The relayer
+  // never verifies a maker itself: only the owner calls
+  // verifyMaker or certifyMaker, after human review.
+  function addReviewEntry(entry) {
+    const id = `RQ-${Date.now().toString(36)}-${Math.floor(Math.random() * 0xffff).toString(16).padStart(4, "0")}`;
+    const record = {
+      id,
+      status: "open",
+      createdAt: new Date(now()).toISOString(),
+      decidedAt: null,
+      decision: null,
+      note: "",
+      ...entry,
+    };
+    store.reviewQueue.push(record);
+    store.dirty = true;
+    return record;
+  }
+
+  function requireOperator(body) {
+    if (!operatorKey) {
+      return fail(503, "operator-key-not-configured", "The relayer operator key is not set. The operator sets RELAYER_OPERATOR_KEY before the review queue can be read or decided.");
+    }
+    if (String(body?.operatorKey || "") !== operatorKey) {
+      return fail(401, "operator-auth-failed", "The operator key does not match. The review queue is operator only.");
+    }
+    return null;
+  }
+
+  async function runVerificationForBatch({ producer, gtin, domainToken, labId, labSignature, mode }) {
+    // Lab attestation, when supplied, must verify against the lab
+    // registry before anything else. A bad attestation rejects
+    // the batch, because a faked lab result must never earn
+    // Certified. No attestation supplied is fine, it just means
+    // the maker is not claiming Certified on this batch.
+    let labAttestation = false;
+    if (labId || labSignature) {
+      const checked = verifyLabAttestation({ labId, makerAddress: producer.address, signature: labSignature });
+      if (!checked.valid) {
+        return { ok: false, error: fail(403, "lab-attestation-invalid", checked.reason), verification: null };
+      }
+      labAttestation = { verified: true, labId: checked.labId, labName: checked.labName, reason: checked.reason };
+    }
+    const input = {
+      makerAddress: producer.address,
+      companyName: producer.name,
+      country: producer.country || "",
+      businessNumber: producer.businessReg || "",
+      domain: producer.domain,
+      email: producer.email,
+      domainToken: domainToken || "",
+      brand: producer.name,
+      labAttestation,
+    };
+    let result;
+    if (producer.gs1Prefix) {
+      input.gtin = gtin;
+      input.gs1CompanyPrefix = producer.gs1Prefix;
+      result = await runAllChecks(input, {
+        companiesHouseKey,
+        fetch: globalThis.fetch,
+        gs1Lookup: checksOverrides.gs1Lookup,
+        registryLookup: checksOverrides.registryLookup,
+        trademarkResults: checksOverrides.trademarkResults,
+        txtRecords: checksOverrides.txtRecords,
+        dnsFetch: checksOverrides.dnsFetch,
+      });
+    } else {
+      // No GS1 licence: the free TrueOrigin ID path. The fallback
+      // GTIN is derived from the maker identity, in the GS1
+      // restricted circulation range, and the scan says so plainly.
+      input.gtin = generateFallbackGtin({ companyName: producer.name, businessNumber: producer.businessReg || "", country: producer.country || "" });
+      result = await runFallbackChecks(input, {
+        companiesHouseKey,
+        fetch: globalThis.fetch,
+        registryLookup: checksOverrides.registryLookup,
+        trademarkResults: checksOverrides.trademarkResults,
+        txtRecords: checksOverrides.txtRecords,
+        dnsFetch: checksOverrides.dnsFetch,
+      });
+    }
+    return { ok: true, error: null, verification: result };
   }
 
   async function handleRegisterBatch(body) {
@@ -942,7 +1087,16 @@ export function createRelayer(config) {
       level = await chain.getMakerLevel(producer.address);
       const isMaker = await chain.isMaker(producer.address);
       if (!isMaker) {
-        return fail(403, "maker-deactivated", "This maker was deactivated on chain, after a claim or a fraud finding. It cannot register new products.");
+        addReviewEntry({
+          type: "maker-deactivated",
+          makerAddress: producer.address,
+          email,
+          evidenceHash: null,
+          checks: [],
+          recommendation: "Unverified",
+          note: "A deactivated maker tried to register a batch. If the maker appeals, the owner reviews the evidence and can reinstate with reactivateMaker, then verifyMaker. See docs/REVIEW.md.",
+        });
+        return fail(403, "maker-deactivated", "This maker was deactivated on chain, after a claim or a fraud finding. It cannot register new products. If this maker appeals, the owner reviews the evidence and can reinstate it with reactivateMaker, then verifyMaker. See docs/REVIEW.md.");
       }
     } catch (e) {
       return fail(502, "maker-check-failed", e?.message || "Could not read the maker record from the chain.");
@@ -968,6 +1122,54 @@ export function createRelayer(config) {
       }
       if (owner.toLowerCase() !== producer.address.toLowerCase()) {
         return fail(409, "prefix-already-claimed", `Company prefix ${companyPrefix} is owned by another maker. A second claim is rejected. File a dispute with /dispute-prefix, with trademark and GS1 proof, and the owner will resolve it. An upheld dispute deactivates the squatter maker and their products.`);
+      }
+    }
+
+    // Automatic verification checks, v0.8-verify, Live batches
+    // only. The maker is already Verified by a human, level 2 or
+    // 3, and owns the prefix. This is a second, automatic re-check
+    // against GS1, the country business registry, domain control,
+    // and the lab registry. A failed check rejects the batch. A
+    // manual check does not block the batch, because a human
+    // already verified this maker, but it is recorded in the
+    // review queue for a human to look at, and returned in the
+    // response. Test mode skips this gate and says so.
+    let verification = { ran: false, reason: "Test mode does not run the automatic verification checks." };
+    if (mode === "live") {
+      const checked = await runVerificationForBatch({
+        producer,
+        gtin,
+        domainToken: String(body?.domainToken || ""),
+        labId: String(body?.labId || ""),
+        labSignature: String(body?.labSignature || ""),
+        mode,
+      });
+      if (!checked.ok) return checked.error;
+      verification = checked.verification;
+      producer.lastVerification = verification;
+      store.dirty = true;
+      if (verification.checks.some((c) => c.result === "fail")) {
+        addReviewEntry({
+          type: "verification-failed",
+          makerAddress: producer.address,
+          email,
+          evidenceHash: null,
+          checks: verification.checks,
+          recommendation: verification.recommendation,
+          note: `Live batch rejected: an automatic check failed for ${producer.name}. A human must look at the failing check before this maker registers again.`,
+        });
+        return fail(403, "verification-check-failed", `An automatic verification check failed for ${producer.name}: ${verification.checks.filter((c) => c.result === "fail").map((c) => `${c.check}: ${c.reason}`).join(" ")} A human reviewer must look at this before the batch can be registered. The failure is recorded in the review queue.`);
+      }
+      if (verification.humanReviewRequired) {
+        addReviewEntry({
+          type: "verification-manual",
+          makerAddress: producer.address,
+          email,
+          evidenceHash: null,
+          checks: verification.checks,
+          recommendation: verification.recommendation,
+          note: `Live batch allowed for an already Verified maker, but ${verification.checks.filter((c) => c.result === "manual").map((c) => c.check).join(", ")} still need a human look.`,
+        });
       }
     }
 
@@ -1083,6 +1285,12 @@ export function createRelayer(config) {
       makerAddress: producer.address,
       makerLevel: level,
       makerTxHash,
+      // v0.8-verify: the automatic checks that ran for this
+      // batch, or { ran: false } in test mode. A failed check
+      // rejects the batch before this point, so a response here
+      // means no check failed. Manual checks are listed for a
+      // human to look at, and are recorded in the review queue.
+      verification,
       record: {
         ...productInfo,
         serials,
@@ -1217,6 +1425,81 @@ export function createRelayer(config) {
     });
   }
 
+  // v0.8-verify review queue and lab registry endpoints. The
+  // queue is operator only: the operator key is set with
+  // RELAYER_OPERATOR_KEY and sent in the JSON body as
+  // operatorKey. Without the key the endpoints answer 503, so a
+  // deployed relayer with no operator key has no review queue
+  // access at all. Decisions are recorded here; the on chain
+  // calls, verifyMaker, unverifyMaker, deactivateMaker, and
+  // reactivateMaker, are owner actions, made from the review
+  // page or the owner wallet, see docs/REVIEW.md. The relayer
+  // never verifies a maker itself.
+  function handleReviewQueue(body) {
+    const authError = requireOperator(body);
+    if (authError) return authError;
+    return ok({
+      entries: store.reviewQueue,
+      open: store.reviewQueue.filter((e) => e.status === "open").length,
+      total: store.reviewQueue.length,
+    });
+  }
+
+  function handleReviewDecision(body) {
+    const authError = requireOperator(body);
+    if (authError) return authError;
+    const id = String(body?.id || "").trim();
+    const decision = String(body?.decision || "").trim().toLowerCase();
+    const note = String(body?.note || "").trim();
+    if (!["approve", "reject", "reinstate"].includes(decision)) {
+      return fail(400, "invalid-decision", "Decision must be approve, reject, or reinstate.");
+    }
+    const entry = store.reviewQueue.find((e) => e.id === id);
+    if (!entry) return fail(404, "review-entry-not-found", `No review queue entry with id ${id}.`);
+    entry.status = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "reinstated";
+    entry.decision = decision;
+    entry.note = note;
+    entry.decidedAt = new Date(now()).toISOString();
+    store.dirty = true;
+    const nextStep =
+      decision === "approve"
+        ? "On chain next step, owner only: call verifyMaker for this maker address, after re-checking the evidence. The maker must be Pending with a non-zero evidence hash, see docs/REVIEW.md."
+        : decision === "reinstate"
+          ? "On chain next step, owner only: call reactivateMaker for this maker address, which restores it to Pending, then call verifyMaker after re-checking the evidence. A prefix taken away by an upheld dispute is not restored, the maker must claim a prefix again."
+          : "On chain next step, owner only: if the maker is Verified, call unverifyMaker, or deactivateMaker with a reason for a proven fraud finding. The decision is recorded here either way.";
+    return ok({ entry, nextStep });
+  }
+
+  function handleVerifyLab(body) {
+    const result = verifyLabAttestation({
+      labId: String(body?.labId || ""),
+      makerAddress: String(body?.makerAddress || ""),
+      signature: String(body?.signature || ""),
+    });
+    return ok({ ...result, lab: getLab(body?.labId || "") });
+  }
+
+  function handleRegisterLab(body) {
+    const authError = requireOperator(body);
+    if (authError) return authError;
+    let entry;
+    try {
+      entry = registerLab({
+        id: body?.id,
+        name: body?.name,
+        country: body?.country,
+        accreditationBody: body?.accreditationBody,
+        accreditationNumber: body?.accreditationNumber,
+        publicKey: body?.publicKey,
+      });
+    } catch (e) {
+      return fail(400, "invalid-lab", e?.message || "Lab entry is invalid.");
+    }
+    store.labs.set(entry.id, entry);
+    store.dirty = true;
+    return ok({ lab: entry, note: "Lab added to the registry. Add a lab only after a human checked its ISO/IEC 17025 accreditation with the issuing body." });
+  }
+
   async function handle(method, path, body, ip, origin) {
     const clean = String(path || "/").replace(/\/+$/, "") || "/";
     // CORS, v0.8. A browser Origin that is not on the allowlist
@@ -1259,7 +1542,11 @@ export function createRelayer(config) {
     if (clean === "/register-batch") return handleRegisterBatch(body);
     if (clean === "/record-scan") return handleRecordScan(body);
     if (clean === "/use-concealed") return handleUseConcealed(body);
-    return fail(404, "not-found", `No relayer endpoint at ${clean}. Endpoints are /register-maker, /auth-challenge, /bind-auth, /submit-verification, /claim-prefix, /dispute-prefix, /register-batch, /record-scan, and /use-concealed.`);
+    if (clean === "/review-queue") return handleReviewQueue(body);
+    if (clean === "/review-decision") return handleReviewDecision(body);
+    if (clean === "/verify-lab-attestation") return handleVerifyLab(body);
+    if (clean === "/register-lab") return handleRegisterLab(body);
+    return fail(404, "not-found", `No relayer endpoint at ${clean}. Endpoints are /register-maker, /auth-challenge, /bind-auth, /submit-verification, /claim-prefix, /dispute-prefix, /register-batch, /record-scan, /use-concealed, /review-queue, /review-decision, /verify-lab-attestation, and /register-lab.`);
   }
 
   return {
